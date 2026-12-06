@@ -1,0 +1,11 @@
+# Quick overlay: add OpenSSH for DXWeb Admin Linux terminal onto the pinned trixie image.
+# Full Dockerfile.940-trixie already includes these packages for clean rebuilds.
+FROM dxsandbox/dxspider:940-trixie
+
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openssh-client openssh-server passwd \
+    && mkdir -p /run/sshd \
+    && rm -rf /var/lib/apt/lists/*
+
+USER root
