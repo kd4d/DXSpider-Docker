@@ -1,0 +1,33 @@
+# DXSpider-Docker
+
+Docker configurations for the W3LPL DXSpider node, kept in separate directories so the running VPS recipe is not mixed with the sandboxes or with the build 940 upgrade.
+
+The upgrade has been prepared and checked on the local sandbox. It has not been applied to the live VPS.
+
+## Repository layout
+
+| Path | Contents |
+|------|----------|
+| `production-vps/` | Docker files and crontab that match the running node (build 687). No port 7381. |
+| `sandbox-940-bookworm/` | Isolated Debian 12 sandbox for build 940 (`dxsandbox/dxspider:940`). |
+| `sandbox-940-trixie/` | Isolated Debian 13 sandbox for build 940 (`dxsandbox/dxspider:940-trixie`). This is the sandbox that was left running. |
+| `build-940/` | Production upgrade recipe (every live port, plus 7381) and its documents. |
+| `NOTICE` | Development / provenance (plain text; matches **Development and provenance** below, including the `X-Project-AI-Assistance:` line) |
+
+## Passwords
+
+`WEB_PASS` and the ttyd basic-auth string are `????????` in every entrypoint and Dockerfile in this repository. Set a real password before building an image. Do not commit it.
+
+## Development and provenance
+
+X-Project-AI-Assistance: substantial; human-review=validated
+
+This project was developed with substantial assistance from AI coding tools, with human review, integration, and testing.
+
+Verification of AI-generated logic was performed by the maintainer through manual code review and through functional testing, to the extent the maintainer performed them, toward alignment with project goals and applicable technical standards.
+
+## Copyright
+
+Copyright (c) 2026 Mark Bailey
+
+These are operator Docker files and deploy notes for one amateur radio node. DXSpider itself remains the upstream project. This repository does not yet include a license file.

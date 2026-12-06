@@ -1,0 +1,7 @@
+# Runtime data and secrets. Do not add user databases, USDB blobs, keys, or live passwords.
+*.db
+*.gz
+.env
+*.pem
+*credentials*
+*id_rsa*
