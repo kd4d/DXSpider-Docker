@@ -1,0 +1,3 @@
+timeout 60
+connect telnet k1ttt.net 8001
+'login:' 'W3LPL-5'

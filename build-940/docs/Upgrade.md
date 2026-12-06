@@ -1,8 +1,8 @@
 # Upgrade port map
 
-The live VPS does not publish port 7381. The build 940 container keeps every production port and adds 7381. That cutover has not been run.
+The live VPS does not publish port 7381. The build 940 container keeps every production port and adds only `127.0.0.1:17381` for the Admin relay. Public Admin is host Caddy on 443. That cutover has not been run.
 
-Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change (not only TCP 7381). §6a starts `admin.pl` in the container. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
+Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh` and `replace-me@example.com` in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change, including Caddy and the hPanel ports. §6a checks `admin.pl` and `https://w3lpl.net/`. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
 
 Checked against the running systems, not the draft notes in this repository.
 
@@ -21,15 +21,15 @@ Checked against the running systems, not the draft notes in this repository.
 
 The live compose file matches that map: `23:7300`, `7300:7300`, `7373:7300`, `3607:8001`, `8001:8001`, `8080:8080`, with IPv6 enabled.
 
-## Upgrade sandbox (running now)
+## Upgrade sandbox (checked 2026-12-06)
 
-The sandbox container serves DXWeb Admin. `http://127.0.0.1:7381/` returns HTTP 200. The sandbox gate publishes `127.0.0.1:7381->7381`. The sandbox entrypoint starts `admin.pl` after cluster port 27754 is up, with `DXWEB_PORT=7381`.
+The sandbox container serves DXWeb Admin on `127.0.0.1:7381` and a relay on `17381`. Port 7381 is not published to the host. Caddy, in its own container, publishes `127.0.0.1:443`. A browser on this PC opened `https://dxadmin.localhost/` and got the Admin UI. That certificate is Caddy’s local CA, not Let’s Encrypt.
 
-The sandbox is isolated. The same upgrade port map is published there on `127.0.0.1` only, through socat gates: 23, 7300, and 7373 to container 7300; 3607 and 8001 to container 8001; 8080 for the web terminal; 7381 for DXWeb Admin.
+The user and node gates remain on `127.0.0.1` only: 23, 7300, and 7373 to container 7300; 3607 and 8001 to container 8001; 8080 for ttyd.
 
 ## Upgrade container
 
-The upgrade container keeps every production publish and adds 7381.
+The upgrade container keeps every production publish. It does not publish 7381. It adds `127.0.0.1:17381:17381` so host Caddy can reach the Admin relay.
 
 | Host port | Container port | Purpose |
 |-----------|----------------|---------|
@@ -38,12 +38,14 @@ The upgrade container keeps every production publish and adds 7381.
 | 7373 | 7300 | Alternate user telnet |
 | 3607 | 8001 | Incoming node |
 | 8001 | 8001 | Node-to-node |
-| 8080 | 8080 | Web terminal (ttyd) |
-| 7381 | 7381 | DXWeb Admin |
+| 8080 | 8080 | Web terminal (ttyd), still plain HTTP |
+| 127.0.0.1:17381 | 17381 | Admin relay for Caddy. Not a public port |
 
-`production-vps/` matches the live port map and does not publish 7381. `build-940/docker-compose.940.yml` adds 7381 on top of those ports. The sandbox compose files publish that same map on `127.0.0.1` only. Do not add 7381 to `production-vps/`.
+`production-vps/` matches the live port map and does not publish 7381 or 17381. `build-940/docker-compose.940.yml` adds the localhost relay. Do not add 7381 to `production-vps/`.
 
-Do not drop 23, 7373, or 3607 when adding 7381. Also allow TCP 7381 on the provider firewall. The DXWeb server on port 7380 is not published.
+Host Caddy listens on 80 and 443 and proxies `https://w3lpl.net/` to `127.0.0.1:17381`. The hPanel firewall must allow TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. It must not allow 7380, 7381, or 17381. The steps are in `DEPLOY_BUILD940_VPS.md` §3b and §6a.
+
+Do not drop 23, 7373, or 3607. The DXWeb server on port 7380 is not published.
 
 After deploy, `docker ps` should show:
 
@@ -54,10 +56,10 @@ After deploy, `docker ps` should show:
 0.0.0.0:3607->8001/tcp
 0.0.0.0:8001->8001/tcp
 0.0.0.0:8080->8080/tcp
-0.0.0.0:7381->7381/tcp
+127.0.0.1:17381->17381/tcp
 ```
 
-The same mappings should appear on `[::]` when IPv6 is enabled, as they do on the production VPS today for the ports it already publishes.
+The same mappings, except `17381`, should appear on `[::]` when IPv6 is enabled, as they do on the production VPS today for the ports it already publishes. Port 17381 stays on IPv4 localhost.
 
 ## Bad-list downloads
 

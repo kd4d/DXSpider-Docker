@@ -1,0 +1,3 @@
+timeout 15
+connect telnet dx.w1nr.net 7300
+'ogin:' 'w3lpl'

@@ -15,8 +15,9 @@ services:
       - "8001:8001"   # DXSpider Node Default
       # --- Web Telnet Terminal ---
       - "8080:8080"
-      # --- DXWeb Admin (direct mode, default) ---
-      - "7381:7381"
+      # DXWeb Admin listens on 127.0.0.1:7381 inside the container.
+      # This publish is the loopback relay Caddy uses. It is not a public port.
+      - "127.0.0.1:17381:17381"
     volumes:
       # --- PRESERVE production state (do not replace from the image) ---
       - ./local:/spider/local                 # DXVars / Listeners (existing node config)

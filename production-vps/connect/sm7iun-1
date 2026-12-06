@@ -1,0 +1,5 @@
+timeout 15
+abort (Busy|Sorry|Fail)
+connect telnet dxc.sm7iun.se 7300
+'ogin:' 'w3lpl'
+'assword:' '????????'

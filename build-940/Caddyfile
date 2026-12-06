@@ -1,0 +1,10 @@
+{
+	email replace-me@example.com
+}
+
+w3lpl.net {
+	reverse_proxy 127.0.0.1:17381 {
+		header_up Host {http.request.host}
+		header_up X-Real-IP {remote_host}
+	}
+}

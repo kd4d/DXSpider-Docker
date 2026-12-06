@@ -15,3 +15,5 @@ Port 7381 is not published. Do not add it to this directory.
 `Dockerfile` pins that build 687 commit. `Dockerfile.live-build687` is the unpinned `mojo` branch recipe kept beside it. Both bake a ttyd-only entrypoint (no DXWeb Admin). The ttyd password in those files is the placeholder `????????`. The image `EXPOSE` line lists 7300 and 8080; compose is what publishes 8001 and the extra host doors.
 
 `local_cmd/crontab` is the captured production schedule: the six partner `connect` jobs only. It has no bad-list downloads. That schedule is still what the live node runs.
+
+`connect/` holds the six partner scripts. `da0bcc-7` and `sm7iun-1` contain `????????` where the live script has the partner password. Do not copy these files onto the VPS over `/home/sysop/dxspider-prod/connect/`.

@@ -21,9 +21,9 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | Git remote / commit | `git://scm.dxcluster.org/spider` @ `83bb14958536748a81ba22bb205536ab761250d1` |
 | `git describe` | `1.57-940-g83bb1495` |
 | Telnet `127.0.0.1:7300` | `running DXSpider V1.57 build 940` ; `sh/ver` → `build 940 git: (HEAD/83bb1495[r]) using perl v5.40.1` |
-| Listeners | 7300, 8001, 8080, **7381 (DXWeb Admin)** **up** inside container |
-| Host publish (sandbox only) | `127.0.0.1` gates for the full upgrade map: `23`, `7300`, `7373` → container 7300; `3607`, `8001` → container 8001; `8080`; `7381`. Bound to localhost, not the public VPS interfaces |
-| DXWeb Admin | `admin.pl` per upstream `dxweb-admin.service.example` (DXS `127.0.0.1:27754`, `DXWEB_PORT=7381`); UI HTTP 200 at `http://127.0.0.1:7381/` |
+| Listeners | 7300, 8001, 8080 up. DXWeb Admin listens on **127.0.0.1:7381** only. A relay listens on container **17381** |
+| Host publish (sandbox only) | `127.0.0.1` gates: `23`, `7300`, `7373` → container 7300; `3607`, `8001` → container 8001; `8080`. Port **7381 is not published**. Caddy publishes `127.0.0.1:443` |
+| DXWeb Admin | Checked again 2026-12-06. Browser `https://dxadmin.localhost/` loaded the Admin UI. That certificate is Caddy’s local CA, not Let’s Encrypt. Direct `http://127.0.0.1:7381/` from the host is closed |
 | Sysop web auth | `W3LPL-9` priv 9 with DXSpider `passwd` set to the **same** value as the ttyd/`sysop` web-console password |
 | Admin Linux terminal | Needs `/usr/bin/ssh` + loopback `sshd` on `127.0.0.1:22`; entrypoint starts sshd as root then drops to `sysop`; Unix password for `sysop` = web-console password |
 | Isolation | Backend `internal: true`; **0** default routes in container |
@@ -45,7 +45,7 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | Container | `dxspider`, **Up**, image `dxspider-prod-dxspider` (build **687**, Debian **12**, commit `9b55f03f`) |
 | Restart policy | `restart: unless-stopped` in compose **and** on the running container |
 | Docker on boot | `docker.service` **enabled**, `active`, `WantedBy=multi-user.target` |
-| Ports published | `23→7300`, `7300→7300`, `7373→7300`, `3607→8001`, `8001→8001`, `8080→8080` (IPv4+IPv6); **7381 not yet** on live 687 — added in 940 compose |
+| Ports published | `23→7300`, `7300→7300`, `7373→7300`, `3607→8001`, `8001→8001`, `8080→8080` (IPv4+IPv6). **7381 is not published.** The 940 compose adds only `127.0.0.1:17381:17381`. Public Admin is Caddy on 443 |
 | Bind mounts today | `local`, `local_data`, `connect`, `local_cmd` only — **not** `filter` / `msg` |
 | `git://scm.dxcluster.org:9418` | Reachable; `mojo` HEAD = `83bb1495…` |
 | Bad-list host | `http://dxspider.dxcluster.net/download/badspotter` → HTTP 200 |
@@ -64,19 +64,19 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | Bad lists at image build | `http://dxspider.dxcluster.net/download/` (**new** for this upgrade) |
 | Container OS | Debian **13** (`trixie-slim`), Perl 5.40 |
 | Crontab | Existing production **connect** schedule retained **plus** new bad-list downloads (distinct minutes 15–40, not 24) and loads at 06:50 UTC |
-| Ports | Production map (23 / 7300 / 7373 / 3607 / 8001 / 8080) **plus** `7381` for DXWeb Admin |
-| DXWeb Admin | Started from `entrypoint.sh` (`perl /spider/dxweb-admin/admin.pl`); login as `W3LPL-9` with the ttyd web-console password (priv ≥ 9 + password required) |
+| Ports | Production map (23 / 7300 / 7373 / 3607 / 8001 / 8080). Compose adds `127.0.0.1:17381:17381` only. Public Admin is host Caddy on **80** and **443** |
+| DXWeb Admin | `entrypoint.sh` starts `admin.pl` on `127.0.0.1:7381` (`DXWEB_SCHEME=http`) and a relay on `17381`. Caddy on the host terminates TLS for `https://w3lpl.net/`. Login as `W3LPL-9` with the ttyd web-console password (priv ≥ 9 + password required) |
 
 ### Preserve vs new (read this before uploading)
 
 | | Keep on the VPS (authoritative live data) | New / replaced by this upgrade |
 |---|---|---|
-| **`connect/`** | **Keep.** Partner scripts (`sk0mmr`, `sk1mmr`, `k1ttt`, `da0bcc-7`, `w1nr`, `sm7iun-1`). Do **not** delete or overwrite from the image. | — |
+| **`connect/`** | **Keep.** Partner scripts (`sk0mmr`, `sk1mmr`, `k1ttt`, `da0bcc-7`, `w1nr`, `sm7iun-1`). Do **not** delete or overwrite from the image or from the git copies. The repository copies of `da0bcc-7` and `sm7iun-1` contain `????????` where the partner password belongs. | — |
 | **`local/`** | **Keep.** `DXVars.pm`, `Listeners.pm`, node identity / listeners. | — |
 | **`local_data/`** | **Keep.** Users DB, usdb, motd, spots, logs, existing local files. | Official **`bad*`** lists (seed from image `initial_data` and/or daily download). |
 | **`local_cmd/crontab`** | **Keep** every existing `connect …` line (same schedule as 687). | Append-only **bad\*** download + `load/bad*` jobs. |
 | **`filter/`**, **`msg/`** | **Keep** (export from container before recreate; then bind-mount). | Compose now mounts them so rebuilds do not lose them. |
-| Image / entrypoint / compose | — | New Dockerfile (940 + openssh + bad\* seed), entrypoint (ttyd + DXWeb Admin + loopback sshd), compose (+7381, filter/msg mounts). |
+| Image / entrypoint / compose | — | New Dockerfile (940 + openssh + bad\* seed), entrypoint (ttyd + loopback Admin + relay + loopback sshd), compose (`127.0.0.1:17381` only, filter/msg mounts). Host Caddy is separate (§3b). |
 
 **Rule:** upgrade = new **code image** + **bad\*** capability. Production **configuration and `connect/` stay**.
 
@@ -112,9 +112,10 @@ Local staging files (this PC):
 
 | Local path | Role |
 |---|---|
-| `docker/Dockerfile.940-deploy` | New production Dockerfile (`EXPOSE` includes 7381; `openssh-client`/`openssh-server` for Admin Linux terminal; seeds `bad*` into `initial_data` only) |
-| `docker/docker-compose.940.yml` | Compose with same ports + **7381** + bind mounts that **preserve** `connect`/`local`/`local_data` + `filter`/`msg` + `unless-stopped` |
-| `docker/entrypoint.sh` | Production ttyd + **DXWeb Admin** + loopback **sshd** entrypoint. Published with `WEB_PASS='????????'`. Replace that placeholder before upload (§1b). Deploy copies this file — it is not overwritten by the sandbox. |
+| `docker/Dockerfile.940-deploy` | New production Dockerfile (`openssh-client`/`openssh-server` for the Admin Linux terminal; seeds `bad*` into `initial_data` only). `EXPOSE` may list 7381; compose does not publish it |
+| `docker/docker-compose.940.yml` | Production ports plus **`127.0.0.1:17381:17381`**. Does not publish 7381. Bind mounts preserve `connect`/`local`/`local_data` and add `filter`/`msg`. `unless-stopped` |
+| `docker/entrypoint.sh` | Production ttyd + loopback **DXWeb Admin** + relay on 17381 + loopback **sshd**. Published with `WEB_PASS='????????'`. Replace that placeholder before upload (§1b). Deploy this file, not the sandbox copy |
+| `docker/Caddyfile` | Host Caddy site for `w3lpl.net`. Replace `replace-me@example.com` before use (§3b). Installed on the VPS as `/etc/caddy/Caddyfile`, not inside the container |
 | `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) + **new** bad-list jobs |
 | `spider/local_cmd/crontab.prod-687-as-captured` | Untouched pre-merge backup of connect-only crontab |
 | `spider/connect/` | Reference capture only — **VPS `connect/` wins**; do not blindly `scp -r` over production |
@@ -122,7 +123,7 @@ Local staging files (this PC):
 | `backups/dxspider-image-build-687.tar` | Local 687 image capture — `docker load` in §2 (integrity only) |
 | `scripts/verify-local-687-image.ps1` | Helper for the §2 local image load check |
 
-Sandbox reference (re-checked §0a): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin on 7381. Isolation-only compose/gates. Still deploy from the production `entrypoint.sh`, not the sandbox copy.
+Sandbox reference (re-checked §0a, HTTPS re-checked 2026-12-06): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin behind Caddy at `https://dxadmin.localhost/`. Isolation-only compose. Still deploy from the production `entrypoint.sh` and `Caddyfile`, not the sandbox copies.
 
 ### 1b. Replace the placeholder password
 
@@ -159,7 +160,7 @@ After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7
    `ssh -i Archive\Hostinger sysop@147.79.74.113`
 3. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
 4. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
-5. **§3b.** On cutover day, take a new VPS backup, then make the host changes listed there. Allow TCP **7381** in the Hostinger panel. Do not open **7380**. Do not edit `/etc/nftables.conf` for this upgrade.
+5. **§3b.** On cutover day, take a new VPS backup, then make the host changes listed there. In the Hostinger hPanel firewall, allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Do not edit `/etc/nftables.conf` for this upgrade.
 6. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
 
 ```powershell
@@ -244,7 +245,7 @@ Keep `$BACKUP` until 940 is confirmed. Rollback uses this VPS tree + `docker loa
 
 ## 3b. Cutover-day backup, passwords, and host changes
 
-Do this list before `docker compose down`. TCP 7381 on the provider firewall is one item. The rest are required too.
+Do this list before `docker compose down`. Opening TCP 80 and 443 in the Hostinger hPanel firewall is one item. The rest are required too.
 
 ### Passwords
 
@@ -260,19 +261,72 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 | Host path or setting | Cutover action |
 |---|---|
 | `/home/sysop/dxspider-prod/Dockerfile` | Replace with `Dockerfile.940-deploy` after saving `Dockerfile.687.bak` (§4). |
-| `/home/sysop/dxspider-prod/docker-compose.yml` | Replace with `docker-compose.940.yml`. Adds publish `7381:7381` and bind mounts for `filter/` and `msg/`. Keeps 23, 7300, 7373, 3607, 8001, and 8080. |
-| `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, and DXWeb Admin. |
+| `/home/sysop/dxspider-prod/docker-compose.yml` | Replace with `docker-compose.940.yml`. Keeps 23, 7300, 7373, 3607, 8001, and 8080. Adds `127.0.0.1:17381:17381` for the Admin relay. Does not publish 7381. Adds bind mounts for `filter/` and `msg/`. |
+| `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, DXWeb Admin on `127.0.0.1:7381`, and the relay on `17381`. |
 | `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. Bad-list downloads and loads are new. This file is on the host and is bind-mounted. |
 | `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
-| Hostinger hPanel firewall | Allow TCP **7381**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 as they are. Do not allow **7380**. |
+| Hostinger hPanel firewall | Allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Full list below. |
+| `/etc/caddy/Caddyfile` and the `caddy` service | **New host service.** Install Debian Caddy, replace the stock site block with `docker/Caddyfile` after putting a real email in it, and enable the service. Caddy is not inside the container. |
 | `docker.service` | Already enabled. Confirm it stays `enabled` after the new container is up (§6). Restart policy stays `unless-stopped`. |
 
 ### What you do not change on the host
 
-- `connect/`, `local/`, and `local_data/` — do not upload over them. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
-- `/etc/nftables.conf` — the `host_block` table drops listed sources. It is not the allow list for these ports. Docker publishes 7381 the same way it publishes 8080 when the new compose starts. This host has no `ufw` and no `firewalld`.
+- `connect/`, `local/`, and `local_data/` — do not upload over them. The git copies under `production-vps/connect/` are reference files. `da0bcc-7` and `sm7iun-1` in git use `????????` and must not replace the live scripts. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
+- `/etc/nftables.conf` — the `host_block` table drops listed sources. It is not the allow list for these ports. This host has no `ufw` and no `firewalld`.
 - Host `sshd`, the `sysop` account, and `noip-duc`. Loopback `sshd` for the Admin Linux terminal is inside the container, started by `entrypoint.sh`.
-- No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container.
+- No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container. Caddy is the host service that faces the internet.
+
+### Hostinger hPanel firewall
+
+hPanel is Hostinger’s website control panel for this VPS (`srv1849451`, `147.79.74.113`). Its firewall sits in front of the virtual machine. SSH cannot see those rules. `/etc/nftables.conf` on the machine only drops listed abusive sources. Opening a port means allowing it in hPanel.
+
+`w3lpl.net` must resolve to this VPS before Caddy asks Let’s Encrypt for a certificate. If the name also has an IPv6 address, allow 80 and 443 to that address as well. A closed IPv6 path with a published AAAA record makes issuance fail.
+
+TCP ports that must be allowed:
+
+| Port | Purpose |
+|---|---|
+| 22 | SSH |
+| 23 | User telnet |
+| 7300 | User telnet |
+| 7373 | User telnet |
+| 3607 | Incoming node (ARCluster / K3LR) onto container 8001 |
+| 8001 | Node-to-node |
+| 8080 | Existing ttyd web console. Stays plain HTTP |
+| 80 | Let’s Encrypt issuance and renewal, and the redirect to HTTPS |
+| 443 | Public DXWeb Admin. Caddy terminates TLS and proxies to `127.0.0.1:17381` |
+
+Do not allow these:
+
+| Port | Why it stays closed |
+|---|---|
+| 7380 | DXWeb public portal. It is not installed |
+| 7381 | Admin’s own HTTP listener. It stays on container loopback |
+| 17381 | Relay from Caddy to Admin. Docker publishes it on `127.0.0.1` only |
+
+Leave 80 and 443 allowed after cutover. Renewal uses port 80.
+
+### Caddy on the VPS host
+
+Caddy is a host service. It is not a process in the `dxspider` container, and it is not `dxweb-admin.service`.
+
+Confirm nothing is already listening on 80 or 443, then install Caddy and enable it:
+
+```bash
+ss -ltn | egrep ':80 |:443 ' || echo "80 and 443 are free"
+sudo apt-get update && sudo apt-get install -y caddy
+```
+
+On this PC, edit `DXSpider\docker\Caddyfile` and replace `replace-me@example.com` with a real contact email. That address is what Let’s Encrypt stores for expiry notices. Do not commit the filled-in file if you do not want that address in git. Copy the file to the VPS as `/etc/caddy/Caddyfile`, replacing the package’s stock `:80` file-server block:
+
+```bash
+sudo systemctl enable --now caddy
+sudo systemctl restart caddy
+```
+
+The site block proxies `w3lpl.net` to `127.0.0.1:17381` and sends `X-Real-IP`. Caddy sets `X-Forwarded-Proto`. Admin accepts that header only when the TCP peer is `127.0.0.1`, which is why the container relay exists and why `DXWEB_SCHEME` stays `http`. Setting `DXWEB_SCHEME=https` makes `admin.pl` speak TLS itself and exit unless `DXWEB_TLS_CERT` and `DXWEB_TLS_KEY` are set. Do not set that. Caddy is the only TLS endpoint.
+
+Caddy can obtain the certificate as soon as hPanel allows port 80 and `w3lpl.net` points here. Until `admin.pl` and the relay are up, `https://w3lpl.net/` returns a gateway error. That is expected. Recheck it in §6a.
 
 ---
 
@@ -293,13 +347,19 @@ scp -i $key .\docker\Dockerfile.940-deploy ${dst}/Dockerfile.940-deploy
 scp -i $key .\docker\docker-compose.940.yml ${dst}/docker-compose.940.yml
 scp -i $key .\docker\entrypoint.sh ${dst}/entrypoint.sh
 scp -i $key .\spider\local_cmd\crontab ${dst}/local_cmd/crontab
+scp -i $key .\docker\Caddyfile ${dst}/Caddyfile
 ```
 
 **Do not upload / overwrite on the VPS:** `connect/`, `local/`, `local_data/` (except what cron later writes for `bad*`). Those directories are the live production node.
 
 **Entrypoint today (687):** there is **no** `entrypoint.sh` on the VPS host project dir — it is baked into the image as `/entrypoint.sh` (`USER sysop`). The 940 deploy **adds** a host `entrypoint.sh` so `Dockerfile.940-deploy` can `COPY` it (ttyd + DXWeb Admin + loopback sshd; image runs as root then drops to sysop).
 
-**Critical:** upload `DXSpider\docker\entrypoint.sh` (production) only after §1b. `WEB_PASS` must be the real web-console password, not `????????`. That file also starts DXWeb Admin on 7381, and `Dockerfile.940-deploy` `COPY`s it. Do not upload a sandbox entrypoint in its place. Do not commit the filled-in password.
+**Critical:** upload `DXSpider\docker\entrypoint.sh` (production) only after §1b. `WEB_PASS` must be the real web-console password, not `????????`. That file starts DXWeb Admin on `127.0.0.1:7381` and the relay on `17381`, and `Dockerfile.940-deploy` `COPY`s it. Do not upload a sandbox entrypoint in its place. Do not commit the filled-in password. After upload, install the Caddyfile (only after its email placeholder is replaced):
+
+```bash
+sudo cp /home/sysop/dxspider-prod/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl restart caddy
+```
 
 Seed `filter` and `msg` host directories from the backup you just made on the VPS (preferred — freshest):
 
@@ -332,7 +392,7 @@ cd /home/sysop/dxspider-prod
 docker compose down
 # Confirm nothing is bound to the service ports (should be empty of dxspider):
 docker ps -a --filter name=dxspider
-ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 ' || true
+ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 |:17381 ' || true
 ```
 
 Remove stale lock if present:
@@ -379,17 +439,18 @@ If `docker` were ever disabled: `sudo systemctl enable --now docker` (needs sudo
 
 ### 6a. Start DXWeb Admin
 
-DXWeb Admin is not a host service. `entrypoint.sh` starts it inside the container after internal cluster port **27754** is up: `perl /spider/dxweb-admin/admin.pl` listening on **7381**. Do not install `dxweb-admin.service` on the VPS. Do not publish port **7380**.
+DXWeb Admin is not a host service. `entrypoint.sh` starts it inside the container after internal cluster port **27754** is up: `perl /spider/dxweb-admin/admin.pl` listening on **127.0.0.1:7381**, then the relay on **17381**. Do not install `dxweb-admin.service` on the VPS. Do not publish port **7380** or **7381**.
 
-After `docker compose up -d`, confirm the process is running:
+After `docker compose up -d`, confirm the process from inside the container. The host has no listener on 7381, so a host `curl` to port 7381 fails even when Admin is healthy.
 
 ```bash
-docker logs dxspider 2>&1 | grep -E 'Port 27754 up|Starting DXWeb Admin|Listening at'
+docker logs dxspider 2>&1 | grep -E 'Port 27754 up|Starting DXWeb Admin|loopback relay|Listening at'
 docker exec dxspider sh -c 'ps -ef | grep "[a]dmin.pl" || echo "admin.pl NOT RUNNING"'
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+docker exec dxspider curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+curl -fsS -o /dev/null -w '%{http_code}\n' https://w3lpl.net/
 ```
 
-Expect HTTP **200**. If `admin.pl` is not running, wait until 27754 is up, then start one copy:
+Expect HTTP **200** from both curls. `http://w3lpl.net/` should redirect to `https://w3lpl.net/`. If `admin.pl` is not running, wait until 27754 is up, then start one copy. Leave `DXWEB_SCHEME=http` and `DXWEB_HOST=127.0.0.1`.
 
 ```bash
 docker exec dxspider sh -c '(echo >/dev/tcp/127.0.0.1/27754) && echo 27754 up || echo 27754 DOWN'
@@ -397,7 +458,7 @@ docker exec -d -u sysop -w /spider/dxweb-admin \
   -e DXSPIDER_ROOT=/spider \
   -e DXS_HOST=127.0.0.1 \
   -e DXS_PORT=27754 \
-  -e DXWEB_HOST=0.0.0.0 \
+  -e DXWEB_HOST=127.0.0.1 \
   -e DXWEB_PORT=7381 \
   -e DXWEB_CLIENT_PORT=7380 \
   -e DXWEB_CLIENT_SCHEME=http \
@@ -405,10 +466,12 @@ docker exec -d -u sysop -w /spider/dxweb-admin \
   -e DXWEB_SCHEME=http \
   -e MOJO_REVERSE_PROXY=0 \
   dxspider perl /spider/dxweb-admin/admin.pl
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+docker exec dxspider curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
 ```
 
-Then set the `W3LPL-9` DXSpider password (§7c) and log in to Admin with that password. The Unix `sysop` password for the Admin Linux terminal is the `WEB_PASS` you put in `entrypoint.sh` before the build.
+If the relay is missing, the entrypoint starts it once 7381 answers. A container restart does that. Do not publish 7381 to make the host curl work.
+
+Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net/` with that password. Confirm the console connects, not only that the page returns 200. The Unix `sysop` password for the Admin Linux terminal is the `WEB_PASS` you put in `entrypoint.sh` before the build.
 
 ---
 
@@ -417,12 +480,12 @@ Then set the `W3LPL-9` DXSpider password (§7c) and log in to Admin with that pa
 ### 7a. Post-start checklist (do these after `compose up -d`)
 
 - [ ] **Build 940** — OS Debian 13; `git` short hash `83bb1495`; banner / telnet shows build 940  
-- [ ] **Ports** — container listeners 7300, 8001, 8080, **7381**; host publishes 23 / 7300 / 7373 / 3607 / 8001 / 8080 / 7381 as expected  
+- [ ] **Ports** — container listeners 7300, 8001, 8080, and **127.0.0.1:7381**; host publishes 23 / 7300 / 7373 / 3607 / 8001 / 8080 and **127.0.0.1:17381**. Host 80 and 443 belong to Caddy. Host 7381 is closed  
 - [ ] **`connect/` preserved** — all six peer scripts still present; crontab still has the production `connect …` lines  
 - [ ] **`bad*` present** — `local_data/bad*` (or image seed); **no** `W3LPL` in `badspotter`  
 - [ ] **Partner links** — `sk0mmr` / `sk1mmr` / `k1ttt` / `da0bcc-7` / `w1nr` / `sm7iun-1` reconnect  
 - [ ] **ttyd** — web console on 8080 still works with the existing sysop password  
-- [ ] **DXWeb Admin UI** — HTTP 200 on `http://127.0.0.1:7381/` (and `http://w3lpl.net:7381/` if firewall allows)  
+- [ ] **DXWeb Admin UI** — inside the container, `http://127.0.0.1:7381/` returns 200. In a browser, `https://w3lpl.net/` returns 200 and the console connects  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] **Admin login** — browser: callsign `W3LPL-9`, password = ttyd web-console password  
 - [ ] **Admin Linux terminal** — SSH to `localhost` as Unix `sysop` with the same web-console password (loopback sshd)  
@@ -443,8 +506,8 @@ docker logs dxspider 2>&1 | grep -m1 'DXSpider v'
 docker exec dxspider sh -c 'for p in 7300 8001 8080 7381; do (echo >/dev/tcp/127.0.0.1/$p) 2>/dev/null && echo port $p up || echo port $p DOWN; done'
 docker logs dxspider 2>&1 | grep -E 'DXWeb Admin|Listening at.*7381|ttyd|Loopback sshd' | tail -15
 
-# Host publishes
-ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 '
+# Host publishes. 17381 must be 127.0.0.1 only. 7381 must be absent. 80 and 443 are Caddy.
+ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 |:17381 |:80 |:443 '
 
 # Crontab + preserved connect scripts
 docker exec dxspider wc -l /spider/local_cmd/crontab
@@ -457,8 +520,9 @@ docker exec dxspider sh -c 'ls /spider/initial_data/BADSPOTTER_* 2>/dev/null; ls
 # usdb migration (940)
 docker exec dxspider sh -c 'ls -la /spider/local_data/usdb.v1 /spider/local_data/usdb.db 2>/dev/null'
 
-# DXWeb Admin UI (HTTP)
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+# DXWeb Admin inside the container, then the public HTTPS site
+docker exec dxspider curl -sS -o /dev/null -w 'admin=%{http_code}\n' http://127.0.0.1:7381/
+curl -fsS -o /dev/null -w 'https=%{http_code}\n' https://w3lpl.net/
 ```
 
 Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
@@ -653,10 +717,10 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 | Container OS | Debian 13 / Perl 5.40.1 | Same (trixie) after upgrade |
 | DXSpider | build 940 / `83bb1495` from scm | Same pin |
 | Network | `internal: true` + socat gates; no internet | Public bridge; real internet required |
-| Host ports | Same map, but `127.0.0.1` only: 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; 7381 | 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; **7381** on all interfaces |
+| Host ports | `127.0.0.1` gates for 23, 7300, 7373, 3607, 8001, 8080. Caddy on `127.0.0.1:443` for `https://dxadmin.localhost/` with a local CA. 7381 is not published | 23, 7300, 7373, 3607, 8001, 8080 on all interfaces. `127.0.0.1:17381` only. Host Caddy on 80 and 443 for `https://w3lpl.net/` |
 | Data | Docker named volumes | Bind mounts under `~/dxspider-prod` |
 | Restart | `restart: "no"` | `unless-stopped` + `docker.service` enabled |
-| Entrypoint / ttyd / Admin | DXWeb Admin on 7381. `WEB_PASS` is `????????` until you edit it | Deploy production `entrypoint.sh` after §1b (ttyd + Admin; not the sandbox file) |
+| Entrypoint / ttyd / Admin | Admin on `127.0.0.1:7381` plus the relay. `WEB_PASS` is `????????` until you edit it. Caddy here uses a local certificate | Deploy production `entrypoint.sh` after §1b and host Caddy with Let’s Encrypt (§3b) |
 | example.com | Local stub | Real DNS / outbound HTTP |
 | Bad-list cron download | Present in crontab but **fails offline** (by design) | Must succeed on VPS |
 | `connect/` + node config | Sandbox-only volumes | **Preserve** VPS `connect/`, `local/`, `local_data/`; only **`bad*`** is new |
@@ -668,15 +732,15 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§1b / §3b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password before upload. The real password is not committed.
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
 - [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
-- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, and host `filter/` + `msg/` are in place. Hostinger allows TCP 7381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
-- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
+- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/`, and host Caddy are in place. hPanel allows TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. hPanel does not allow 7380, 7381, or 17381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
+- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, and merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
 - [ ] Confirm VPS `connect/` and `local/` unchanged after upload  
 - [ ] Populate host `filter/` and `msg/` from VPS backup (preserve existing)  
 - [ ] `docker compose down`; clear `cluster.lck`  
 - [ ] Activate 940 Dockerfile/compose names  
 - [ ] `docker compose build --pull --no-cache` && `up -d`  
 - [ ] Confirm `docker` enabled + `RestartPolicy=unless-stopped`  
-- [ ] **§6a:** `admin.pl` is running in the container and `http://127.0.0.1:7381/` returns 200. Start it with the §6a command if the entrypoint did not.  
+- [ ] **§6a:** `admin.pl` is running in the container, `http://127.0.0.1:7381/` inside the container returns 200, and `https://w3lpl.net/` returns 200. Start Admin with the §6a command if the entrypoint did not.  
 - [ ] **§7a post-start checklist** (build 940, ports, connect×6, bad*, partners, ttyd, Admin UI)  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] Confirm DXWeb Admin login as `W3LPL-9` with that password; Linux terminal as Unix `sysop`  

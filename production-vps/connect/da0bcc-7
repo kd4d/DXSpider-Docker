@@ -1,0 +1,4 @@
+timeout 15
+connect telnet dx.da0bcc.de 7300
+'ogin:' 'w3lpl'
+'assword:' '????????'

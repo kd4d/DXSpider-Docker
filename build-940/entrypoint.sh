@@ -47,12 +47,12 @@ fi
 (
   echo "Waiting for internal cluster port 27754 for DXWeb Admin..."
   while ! (echo > /dev/tcp/127.0.0.1/27754) 2>/dev/null; do sleep 1; done
-  echo "Port 27754 up. Starting DXWeb Admin on 7381..."
+  echo "Port 27754 up. Starting DXWeb Admin on 127.0.0.1:7381..."
   cd /spider/dxweb-admin || exit 1
   export DXSPIDER_ROOT=/spider
   export DXS_HOST=127.0.0.1
   export DXS_PORT=27754
-  export DXWEB_HOST=0.0.0.0
+  export DXWEB_HOST=127.0.0.1
   export DXWEB_PORT=7381
   export DXWEB_CLIENT_PORT=7380
   export DXWEB_CLIENT_SCHEME=http
@@ -60,6 +60,13 @@ fi
   export DXWEB_SCHEME=http
   export MOJO_REVERSE_PROXY=0
   exec perl /spider/dxweb-admin/admin.pl
+) &
+
+(
+  echo "Waiting for DXWeb Admin on 127.0.0.1:7381..."
+  while ! (echo > /dev/tcp/127.0.0.1/7381) 2>/dev/null; do sleep 1; done
+  echo "Starting Admin loopback relay on 17381..."
+  exec perl -e 'use IO::Socket::INET; use IO::Select; my $listen = IO::Socket::INET->new(LocalAddr => "0.0.0.0", LocalPort => 17381, Listen => 64, Reuse => 1, Proto => "tcp") or die $!; $SIG{CHLD} = "IGNORE"; while (my $client = $listen->accept) { defined(my $pid = fork()) or next; if ($pid) { close $client; next } my $up = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => 7381, Proto => "tcp"); exit 0 unless $up; $client->autoflush(1); $up->autoflush(1); my $sel = IO::Select->new($client, $up); while (my @ready = $sel->can_read) { for my $fh (@ready) { my $other = $fh == $client ? $up : $client; my $n = sysread($fh, my $buf, 16384); exit 0 if !defined $n || $n == 0; my $off = 0; while ($off < $n) { my $w = syswrite($other, $buf, $n - $off, $off); exit 0 unless $w; $off += $w } } } exit 0 }'
 ) &
 
 echo "Starting DXSpider Cluster Daemon..."
