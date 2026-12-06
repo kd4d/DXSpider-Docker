@@ -1,0 +1,21 @@
+# Build 940 production upgrade
+
+Recipe for the VPS cutover from build 687 to build 940. It has not been applied. The running node is still `production-vps/`.
+
+`Dockerfile.940-deploy` builds Debian 13 (trixie), pins `git://scm.dxcluster.org/spider` at `83bb14958536748a81ba22bb205536ab761250d1`, and seeds official bad lists into `/spider/initial_data`. It copies `entrypoint.sh`.
+
+`docker-compose.940.yml` keeps every live host port and adds `7381:7381` for DXWeb Admin. Bind mounts keep production `local/`, `local_data/`, `connect/`, and `local_cmd/`, and add `filter/` and `msg/`. IPv6 uses the same subnets as the live compose (`172.28.0.0/16`, `fd00:172:28::/64`). Restart policy is `unless-stopped`.
+
+`entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, and DXWeb Admin on 7381 after port 27754 is up. `WEB_PASS` is `????????`. Set the real password before building. Do not commit it.
+
+`local_cmd/crontab` keeps the six production `connect` jobs and adds bad-list downloads. Upstream asks each node to pick its own minute between 15 and 40, and not to assume a later job starts after a download finishes. The sample minute 24 is not used, and no two downloads share a minute. Downloads run once a day in the 06:00 UTC hour at minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40. Loads run together at 06:50 UTC.
+
+## Documents
+
+| File | What it records |
+|------|-----------------|
+| `docs/DEPLOY_BUILD940_VPS.md` | Cutover steps, what to keep, what is new, rollback. Paths in that note are the working copies it was written against. |
+| `docs/Upgrade.md` | Production port map (no 7381), sandbox gates, and the upgrade port map. |
+| `docs/CURRENT_HOSTINGER.md` | Read-only snapshot of the live host and the pointer at this upgrade. |
+
+The DXWeb public server on port 7380 is not installed and is not published.

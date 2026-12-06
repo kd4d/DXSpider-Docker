@@ -1,0 +1,593 @@
+# Deploy DXSpider build 940 to w3lpl.net (Hostinger VPS)
+
+The copy of `entrypoint.sh` in this repository sets `WEB_PASS` to `????????`. Put the real web-console password in that file on the machine that builds the image, and do not commit it. This upgrade has not been applied to the live VPS.
+
+Prepared 2026-12-05 after sandbox validation (Debian 13 / Perl 5.40 / commit `83bb1495`) and a live read-only check of `srv1849451` (`147.79.74.113`).
+
+**This document is the runbook. It does not deploy by itself.** Follow the steps on the VPS as `sysop` (docker group). Keep a second SSH session ready.
+
+---
+
+## 0a. Local sandbox re-check (this PC, 2026-12-05; DXWeb Admin verified ~19:37 local)
+
+Re-inspected the running Debian 13 container on this computer before relying on it for the VPS recipe.
+
+| Check | Result |
+|---|---|
+| Compose project | `C:\Users\mbdev\Hamradio\Sandbox\docker\` |
+| Container / image | `dxsandbox` → `dxsandbox/dxspider:940-trixie` (**Up**) |
+| Container OS | **Debian GNU/Linux 13 (trixie)** |
+| Perl / Mojolicious | **5.40.1** / **9.39** |
+| Git remote / commit | `git://scm.dxcluster.org/spider` @ `83bb14958536748a81ba22bb205536ab761250d1` |
+| `git describe` | `1.57-940-g83bb1495` |
+| Telnet `127.0.0.1:7300` | `running DXSpider V1.57 build 940` ; `sh/ver` → `build 940 git: (HEAD/83bb1495[r]) using perl v5.40.1` |
+| Listeners | 7300, 8001, 8080, **7381 (DXWeb Admin)** **up** inside container |
+| Host publish (sandbox only) | `127.0.0.1` gates for the full upgrade map: `23`, `7300`, `7373` → container 7300; `3607`, `8001` → container 8001; `8080`; `7381`. Bound to localhost, not the public VPS interfaces |
+| DXWeb Admin | `admin.pl` per upstream `dxweb-admin.service.example` (DXS `127.0.0.1:27754`, `DXWEB_PORT=7381`); UI HTTP 200 at `http://127.0.0.1:7381/` |
+| Sysop web auth | `W3LPL-9` priv 9 with DXSpider `passwd` set to the **same** value as the ttyd/`sysop` web-console password |
+| Admin Linux terminal | Needs `/usr/bin/ssh` + loopback `sshd` on `127.0.0.1:22`; entrypoint starts sshd as root then drops to `sysop`; Unix password for `sysop` = web-console password |
+| Isolation | Backend `internal: true`; **0** default routes in container |
+| Bad lists in image | From `http://dxspider.dxcluster.net/download/`; marker `BADSPOTTER_W3LPL_OK`; **0** `W3LPL` in `initial_data` and `local_data` badspotter |
+| USDB | `usdb.v1` present; `usdb.db` created (61,775,872 bytes) |
+| `dxusers.db` | `integrity_check=ok`, **177,255** users |
+| Crontab in volume | Bad-list downloads at distinct minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40 past 06:00 UTC. Loads at **06:50 UTC** |
+
+**Deployable recipe alignment:** production staging files `docker/Dockerfile.940-deploy` and `docker/docker-compose.940.yml` match this sandbox image lineage (trixie + scm + official bad lists + pin `83bb1495`), but use the **production** port map, bind mounts, `restart: unless-stopped`, and production `entrypoint.sh`.
+
+---
+
+## 0. Verified on the VPS (2026-12-05; re-check before cutover)
+
+| Check | Result (2026-12-05) |
+|---|---|
+| Host OS | Debian 13 (trixie) |
+| Project dir | `/home/sysop/dxspider-prod` |
+| Container | `dxspider`, **Up**, image `dxspider-prod-dxspider` (build **687**, Debian **12**, commit `9b55f03f`) |
+| Restart policy | `restart: unless-stopped` in compose **and** on the running container |
+| Docker on boot | `docker.service` **enabled**, `active`, `WantedBy=multi-user.target` |
+| Ports published | `23→7300`, `7300→7300`, `7373→7300`, `3607→8001`, `8001→8001`, `8080→8080` (IPv4+IPv6); **7381 not yet** on live 687 — added in 940 compose |
+| Bind mounts today | `local`, `local_data`, `connect`, `local_cmd` only — **not** `filter` / `msg` |
+| `git://scm.dxcluster.org:9418` | Reachable; `mojo` HEAD = `83bb1495…` |
+| Bad-list host | `http://dxspider.dxcluster.net/download/badspotter` → HTTP 200 |
+| Live crontab | Production connect jobs only (no bad-list lines yet) |
+
+**Reboot behaviour:** with `docker.service` enabled and the container `restart: unless-stopped`, a host reboot starts Docker, which brings `dxspider` back unless it was explicitly `docker stop`’d and left stopped. After this upgrade, keep `restart: unless-stopped` (already in `docker-compose.940.yml`).
+
+---
+
+## 1. What you are deploying
+
+| Item | Value |
+|---|---|
+| Target build | DXSpider V1.57 **build 940**, git `83bb1495` |
+| Code source | `git://scm.dxcluster.org/spider` (preferred / Dirk) |
+| Bad lists at image build | `http://dxspider.dxcluster.net/download/` (**new** for this upgrade) |
+| Container OS | Debian **13** (`trixie-slim`), Perl 5.40 |
+| Crontab | Existing production **connect** schedule retained **plus** new bad-list downloads (distinct minutes 15–40, not 24) and loads at 06:50 UTC |
+| Ports | Production map (23 / 7300 / 7373 / 3607 / 8001 / 8080) **plus** `7381` for DXWeb Admin |
+| DXWeb Admin | Started from `entrypoint.sh` (`perl /spider/dxweb-admin/admin.pl`); login as `W3LPL-9` with the ttyd web-console password (priv ≥ 9 + password required) |
+
+### Preserve vs new (read this before uploading)
+
+| | Keep on the VPS (authoritative live data) | New / replaced by this upgrade |
+|---|---|---|
+| **`connect/`** | **Keep.** Partner scripts (`sk0mmr`, `sk1mmr`, `k1ttt`, `da0bcc-7`, `w1nr`, `sm7iun-1`). Do **not** delete or overwrite from the image. | — |
+| **`local/`** | **Keep.** `DXVars.pm`, `Listeners.pm`, node identity / listeners. | — |
+| **`local_data/`** | **Keep.** Users DB, usdb, motd, spots, logs, existing local files. | Official **`bad*`** lists (seed from image `initial_data` and/or daily download). |
+| **`local_cmd/crontab`** | **Keep** every existing `connect …` line (same schedule as 687). | Append-only **bad\*** download + `load/bad*` jobs. |
+| **`filter/`**, **`msg/`** | **Keep** (export from container before recreate; then bind-mount). | Compose now mounts them so rebuilds do not lose them. |
+| Image / entrypoint / compose | — | New Dockerfile (940 + openssh + bad\* seed), entrypoint (ttyd + DXWeb Admin + loopback sshd), compose (+7381, filter/msg mounts). |
+
+**Rule:** upgrade = new **code image** + **bad\*** capability. Production **configuration and `connect/` stay**.
+
+### 1a. Bad-list crontab
+
+Upstream (`cmd/Commands_en.hlp` in the pinned tree) asks each node to pick its own download minute so nodes do not all fetch at once:
+
+> Crontab example (choose a random minute between 15 and 40):
+>
+> `24 * * * * run_cmd('download http://dxspider.dxcluster.net/download/badip.*')`
+
+The same help text says a later cron job must not assume the download has finished. Do not use the example minute **24**.
+
+This node downloads once a day, during the 06:00 UTC hour. Each list has its own minute in that 15–40 range. No two downloads share a minute. The loads run at **06:50 UTC**, after the 06:40 download.
+
+| UTC | Job |
+|-----|-----|
+| 06:16 | `download .../badip.global` |
+| 06:18 | `download .../baddx` |
+| 06:23 | `download .../badword` |
+| 06:26 | `download .../badspotter` |
+| 06:29 | `download .../badip.vpn` |
+| 06:30 | `download .../badw_regex` |
+| 06:31 | `download .../badnode` |
+| 06:37 | `download .../badip.torrelay` |
+| 06:39 | `download .../badip.torexit` |
+| 06:40 | `download .../badip.curated` |
+| 06:50 | `load/badspotter`, `load/badnode`, `load/baddx`, `load/badwords`, `load/badip` |
+
+The lines are in `spider/local_cmd/crontab` and in the sandbox seed `Hamradio/Sandbox/seed/local_cmd/crontab`. `crontab.prod-687-as-captured` stays connect-only.
+
+Local staging files (this PC):
+
+| Local path | Role |
+|---|---|
+| `docker/Dockerfile.940-deploy` | New production Dockerfile (`EXPOSE` includes 7381; `openssh-client`/`openssh-server` for Admin Linux terminal; seeds `bad*` into `initial_data` only) |
+| `docker/docker-compose.940.yml` | Compose with same ports + **7381** + bind mounts that **preserve** `connect`/`local`/`local_data` + `filter`/`msg` + `unless-stopped` |
+| `docker/entrypoint.sh` | Production ttyd + **DXWeb Admin** + loopback **sshd** entrypoint (VPS password; deploy copies this file — it is not overwritten by the sandbox) |
+| `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) + **new** bad-list jobs |
+| `spider/local_cmd/crontab.prod-687-as-captured` | Untouched pre-merge backup of connect-only crontab |
+| `spider/connect/` | Reference capture only — **VPS `connect/` wins**; do not blindly `scp -r` over production |
+| `spider/filter`, `spider/msg` | Captured copies to seed host bind mounts if VPS export is unavailable |
+| `backups/dxspider-image-build-687.tar` | Local 687 image capture — `docker load` in §2 (integrity only) |
+| `scripts/verify-local-687-image.ps1` | Helper for the §2 local image load check |
+
+Sandbox reference (re-checked §0a): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin on 7381. Isolation-only compose/gates. Sandbox ttyd + Admin password match production; still deploy from `DXSpider\docker\entrypoint.sh` (same credentials, production startup text).
+
+---
+
+## 2. Pre-flight on your Windows PC
+
+1. Confirm you can SSH:  
+   `ssh -i Archive\Hostinger sysop@147.79.74.113`
+2. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
+3. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
+4. Optional: open Hostinger hPanel and confirm firewall still allows 22, 23, 7300, 7373, 3607, 8001, 8080, and **7381** (DXWeb Admin; HTTP — put behind TLS/proxy later if desired).
+5. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
+
+```powershell
+# Expect ~165+ MB file from the 2026-12-02 capture
+Get-Item .\backups\dxspider-image-build-687.tar | Select-Object Name, Length, LastWriteTime
+docker load -i .\backups\dxspider-image-build-687.tar
+docker images --format "table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}" | Select-String -Pattern "REPOSITORY|dxspider"
+# Optional cleanup on this PC if you do not want the image kept:
+# docker rmi dxspider-prod-dxspider:latest
+```
+
+Or run `.\scripts\verify-local-687-image.ps1`. A successful `docker load` is enough; **do not** rehearse a full rollback on the live VPS — if upgrade and rollback both fail, debug from the VPS backup artifacts.
+
+---
+
+## 3. On the VPS — backup while still running (687)
+
+```bash
+ssh -i Archive/Hostinger sysop@147.79.74.113
+cd /home/sysop/dxspider-prod
+STAMP=$(date -u +%Y%m%dT%H%MZ)
+mkdir -p /home/sysop/backups
+BACKUP=/home/sysop/backups/dxspider-pre-940-$STAMP
+mkdir -p "$BACKUP"
+
+# Project recipe + bind-mounted trees (connect/ + local/ are production config — back them up)
+cp -a Dockerfile docker-compose.yml entrypoint.sh "$BACKUP/" 2>/dev/null || true
+cp -a local connect local_cmd "$BACKUP/"
+
+# Consistent user DB (preferred over copying dxusers.db hot)
+docker exec dxspider perl -MDBI -e '
+  my $src = DBI->connect("dbi:SQLite:dbname=/spider/local_data/dxusers.db","","",{RaiseError=>1});
+  $src->sqlite_backup_to_file("/tmp/dxusers-backup.db");
+'
+docker cp dxspider:/tmp/dxusers-backup.db "$BACKUP/dxusers-backup.db"
+docker exec dxspider rm -f /tmp/dxusers-backup.db
+
+# Rest of local_data except bulky debug (adjust if you want logs/spots too)
+mkdir -p "$BACKUP/local_data"
+# Prefer tar here: this VPS may not have rsync. Live files can change mid-copy (tar exit 1 is OK).
+tar -C local_data --exclude=debug --exclude=cluster.lck --exclude='dxusers.db-journal' -cf - . \
+  | tar -C "$BACKUP/local_data" -xf - || true
+
+# filter + msg live only inside the container today — export before recreate
+docker cp dxspider:/spider/filter "$BACKUP/filter"
+docker cp dxspider:/spider/msg "$BACKUP/msg"
+
+# Save the running 687 image for rollback
+docker tag dxspider-prod-dxspider:latest dxspider-prod-dxspider:build687
+docker save dxspider-prod-dxspider:build687 | gzip > "$BACKUP/dxspider-image-build687.tar.gz"
+
+ls -la "$BACKUP"
+```
+
+### 3a. Inspect the VPS backup before cutover (required)
+
+Do **not** proceed to upload/build until this checklist passes. Record `$BACKUP` (the stamped path).
+
+```bash
+# Still on the VPS; BACKUP=... from above
+echo "BACKUP=$BACKUP"
+test -d "$BACKUP/connect" && test -f "$BACKUP/connect/sk0mmr" && test -f "$BACKUP/connect/sk1mmr" \
+  && test -f "$BACKUP/connect/k1ttt" && test -f "$BACKUP/connect/da0bcc-7" \
+  && test -f "$BACKUP/connect/w1nr" && test -f "$BACKUP/connect/sm7iun-1" \
+  && echo "connect/ OK" || echo "CONNECT BACKUP INCOMPLETE"
+test -f "$BACKUP/local/DXVars.pm" && test -f "$BACKUP/local/Listeners.pm" && echo "local/ OK" || echo "LOCAL BACKUP INCOMPLETE"
+test -f "$BACKUP/local_cmd/crontab" && echo "local_cmd/ OK" || echo "LOCAL_CMD BACKUP INCOMPLETE"
+test -s "$BACKUP/dxusers-backup.db" && echo "dxusers-backup.db OK ($(wc -c < "$BACKUP/dxusers-backup.db") bytes)" || echo "DXUSERS BACKUP MISSING"
+test -d "$BACKUP/local_data" && echo "local_data/ OK" || echo "LOCAL_DATA BACKUP MISSING"
+test -d "$BACKUP/filter" && test -d "$BACKUP/msg" && echo "filter+msg OK" || echo "FILTER/MSG EXPORT MISSING"
+test -s "$BACKUP/dxspider-image-build687.tar.gz" && gzip -t "$BACKUP/dxspider-image-build687.tar.gz" \
+  && echo "687 image tarball OK ($(du -h "$BACKUP/dxspider-image-build687.tar.gz" | awk '{print $1}'))" \
+  || echo "687 IMAGE TARBALL BAD"
+ls -la "$BACKUP/connect"
+```
+
+Keep `$BACKUP` until 940 is confirmed. Rollback uses this VPS tree + `docker load` of the 687 image (see §9). **No live rollback drill** on production — verifying the backup here (and the local image load in §2) is the prep; if cutover and rollback both fail, debug from these artifacts.
+
+**Done 2026-12-05:** local §2 `docker load` of `backups/dxspider-image-build-687.tar` succeeded (image id `e08b6a159632`). VPS §3/§3a backup created and inspected: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z` (connect×6, local, local_cmd, dxusers 75 599 872 bytes, filter/msg, 687 image gzip 165M `gzip -t` OK). Helper: `scripts/vps-pre940-backup.sh`.
+
+---
+
+## 4. Copy new files from this PC to the VPS
+
+From **Windows** (PowerShell), project root `C:\Users\mbdev\OneDrive\Desktop\DXSpider`:
+
+```powershell
+$key = ".\Archive\Hostinger"
+$vps = "sysop@147.79.74.113"   # do not use $host — reserved/automatic in PowerShell
+$dst = "${vps}:/home/sysop/dxspider-prod"
+
+# Preserve current remote recipe under a dated name first (on VPS), then upload:
+ssh -i $key $vps "cd /home/sysop/dxspider-prod && cp -a Dockerfile Dockerfile.687.bak && cp -a docker-compose.yml docker-compose.yml.687.bak && cp -a local_cmd/crontab local_cmd/crontab.687.bak"
+
+# Upload ONLY the new recipe files + merged crontab. Do NOT scp connect/, local/, or local_data/.
+scp -i $key .\docker\Dockerfile.940-deploy ${dst}/Dockerfile.940-deploy
+scp -i $key .\docker\docker-compose.940.yml ${dst}/docker-compose.940.yml
+scp -i $key .\docker\entrypoint.sh ${dst}/entrypoint.sh
+scp -i $key .\spider\local_cmd\crontab ${dst}/local_cmd/crontab
+```
+
+**Do not upload / overwrite on the VPS:** `connect/`, `local/`, `local_data/` (except what cron later writes for `bad*`). Those directories are the live production node.
+
+**Entrypoint today (687):** there is **no** `entrypoint.sh` on the VPS host project dir — it is baked into the image as `/entrypoint.sh` (`USER sysop`). The 940 deploy **adds** a host `entrypoint.sh` so `Dockerfile.940-deploy` can `COPY` it (ttyd + DXWeb Admin + loopback sshd; image runs as root then drops to sysop).
+
+**Critical:** upload `DXSpider\docker\entrypoint.sh` (production). It has the VPS ttyd password **and** starts DXWeb Admin on 7381; `Dockerfile.940-deploy` `COPY`s it. The sandbox entrypoint matches those credentials/Admin startup — still deploy the production file.
+
+Seed `filter` and `msg` host directories from the backup you just made on the VPS (preferred — freshest):
+
+```bash
+# on VPS
+cd /home/sysop/dxspider-prod
+cp -a /home/sysop/backups/dxspider-pre-940-*/filter .
+cp -a /home/sysop/backups/dxspider-pre-940-*/msg .
+# If multiple backups exist, pick the STAMP directory explicitly.
+chown -R sysop:sysop filter msg
+```
+
+Or copy from the Windows capture (`spider\filter`, `spider\msg`) if you trust that snapshot more than the live export.
+
+Install the new compose/Dockerfile as the active names **after** stop (next section), or switch now:
+
+```bash
+cd /home/sysop/dxspider-prod
+cp -a Dockerfile.940-deploy Dockerfile
+cp -a docker-compose.940.yml docker-compose.yml
+# entrypoint.sh already in place for COPY during build
+```
+
+---
+
+## 5. Stop the container
+
+```bash
+cd /home/sysop/dxspider-prod
+docker compose down
+# Confirm nothing is bound to the service ports (should be empty of dxspider):
+docker ps -a --filter name=dxspider
+ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 ' || true
+```
+
+Remove stale lock if present:
+
+```bash
+rm -f local_data/cluster.lck
+```
+
+**`bad*` note (new files):** Before first 940 start, if `local_data/badspotter` (and sibling `bad*`) are missing, the node may migrate the image’s `initial_data` copies. That seed is the **official download** set — it does **not** replace `connect/` or other config. Verify after start:
+
+```bash
+ls local_data/bad* 2>/dev/null | head
+grep -n W3LPL local_data/badspotter || echo "no W3LPL in local_data/badspotter"
+ls connect/   # still the production partner scripts
+```
+
+If W3LPL appears in badspotter, remove that entry and restart before relying on sysop login `W3LPL-9`.
+
+---
+
+## 6. Rebuild and start
+
+```bash
+cd /home/sysop/dxspider-prod
+# Ensure active filenames point at the 940 recipe
+test -f Dockerfile && test -f docker-compose.yml && test -x entrypoint.sh
+
+docker compose build --pull --no-cache
+docker compose up -d
+docker compose ps
+```
+
+Expect `RestartPolicy=unless-stopped` and status `running`.
+
+Confirm Docker still enabled for reboot:
+
+```bash
+systemctl is-enabled docker    # must be: enabled
+systemctl is-active docker     # must be: active
+docker inspect dxspider --format 'RestartPolicy={{.HostConfig.RestartPolicy.Name}}'
+```
+
+If `docker` were ever disabled: `sudo systemctl enable --now docker` (needs sudo).
+
+---
+
+## 7. Post-start verification
+
+### 7a. Post-start checklist (do these after `compose up -d`)
+
+- [ ] **Build 940** — OS Debian 13; `git` short hash `83bb1495`; banner / telnet shows build 940  
+- [ ] **Ports** — container listeners 7300, 8001, 8080, **7381**; host publishes 23 / 7300 / 7373 / 3607 / 8001 / 8080 / 7381 as expected  
+- [ ] **`connect/` preserved** — all six peer scripts still present; crontab still has the production `connect …` lines  
+- [ ] **`bad*` present** — `local_data/bad*` (or image seed); **no** `W3LPL` in `badspotter`  
+- [ ] **Partner links** — `sk0mmr` / `sk1mmr` / `k1ttt` / `da0bcc-7` / `w1nr` / `sm7iun-1` reconnect  
+- [ ] **ttyd** — web console on 8080 still works with the existing sysop password  
+- [ ] **DXWeb Admin UI** — HTTP 200 on `http://127.0.0.1:7381/` (and `http://w3lpl.net:7381/` if firewall allows)  
+- [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
+- [ ] **Admin login** — browser: callsign `W3LPL-9`, password = ttyd web-console password  
+- [ ] **Admin Linux terminal** — SSH to `localhost` as Unix `sysop` with the same web-console password (loopback sshd)  
+- [ ] **usdb** — `usdb.v1` present; `usdb.db` may appear under 940 (expected)  
+- [ ] **Restart policy** — `unless-stopped`; `docker.service` enabled  
+
+### 7b. Commands (copy/paste)
+
+```bash
+# Image / OS / commit
+docker exec dxspider sh -c 'head -1 /etc/os-release; git -C /spider rev-parse --short HEAD; git -C /spider remote get-url origin'
+
+# Banner / version (from logs or telnet)
+docker logs dxspider 2>&1 | grep -m1 'DXSpider v'
+# From your PC: telnet w3lpl.net 7300  (or 23 / 7373) — expect "build 940"
+
+# Listeners inside container
+docker exec dxspider sh -c 'for p in 7300 8001 8080 7381; do (echo >/dev/tcp/127.0.0.1/$p) 2>/dev/null && echo port $p up || echo port $p DOWN; done'
+docker logs dxspider 2>&1 | grep -E 'DXWeb Admin|Listening at.*7381|ttyd|Loopback sshd' | tail -15
+
+# Host publishes
+ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 |:7381 '
+
+# Crontab + preserved connect scripts
+docker exec dxspider wc -l /spider/local_cmd/crontab
+grep -E 'connect |bad' /home/sysop/dxspider-prod/local_cmd/crontab
+ls /home/sysop/dxspider-prod/connect
+
+# Badspotter / warning markers from image
+docker exec dxspider sh -c 'ls /spider/initial_data/BADSPOTTER_* 2>/dev/null; ls /spider/local_data/bad* 2>/dev/null | head; grep -c W3LPL /spider/local_data/badspotter || true'
+
+# usdb migration (940)
+docker exec dxspider sh -c 'ls -la /spider/local_data/usdb.v1 /spider/local_data/usdb.db 2>/dev/null'
+
+# DXWeb Admin UI (HTTP)
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+```
+
+Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
+
+### 7c. After 940 is up — W3LPL-9 DXSpider password for DXWeb Admin
+
+**After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.
+
+- Admin requires **password_used** and **priv ≥ 9**.
+- Telnet/`set/password` over the user port is blocked as `remotecmd` (“Not Allowed”). Use a **local** console (ttyd / `console.pl` in-container), or the offline DXUser helper used in the sandbox (`Hamradio/Sandbox/scripts/set-sysop-pass-from-entrypoint.sh` as a reference — adapt for the VPS bind-mounted `local_data`).
+- Then open Admin: callsign **`W3LPL-9`**, password = ttyd/`sysop` web-console password.
+
+Partner links should reconnect from the **preserved** `connect/` scripts via the retained crontab lines. Confirm `ls /home/sysop/dxspider-prod/connect` still lists those six files.
+
+**New** bad-list jobs are in §1a. Upstream asks for a download minute between 15 and 40, not the sample minute 24. This node uses a distinct minute in that range for each list, during the 06:00 UTC hour, and loads at **06:50 UTC**. To force once after upgrade (optional):
+
+```text
+# in DXSpider console as sysop:
+download http://dxspider.dxcluster.net/download/bad*
+load/badspotter
+load/badnode
+load/baddx
+load/badwords
+load/badip
+```
+
+---
+
+## 8. Reboot smoke test (recommended once)
+
+Only after 940 looks healthy:
+
+```bash
+sudo reboot
+```
+
+After the host returns:
+
+```bash
+systemctl is-active docker
+docker ps --filter name=dxspider
+docker inspect dxspider --format 'RestartPolicy={{.HostConfig.RestartPolicy.Name}} Status={{.State.Status}}'
+# telnet again — build 940
+```
+
+If the container is missing or `exited`, check `docker compose -f /home/sysop/dxspider-prod/docker-compose.yml ps` and `docker logs dxspider`. A prior manual `docker stop` without `compose up -d` can leave `unless-stopped` inactive until an explicit start; always bring the stack up with `docker compose up -d` after maintenance.
+
+---
+
+## 9. Rollback to build 687
+
+Use only if 940 must be abandoned. **Do not** schedule a live rollback drill “just to practice.”
+
+**Authoritative backup (created §3 / §3a, verified 2026-12-05):**
+
+```bash
+BACKUP=/home/sysop/backups/dxspider-pre-940-20261205T2000Z
+```
+
+If you created a newer stamped backup at cutover, use that path instead. Confirm it still passes the §3a checks before proceeding.
+
+### 9a. Stop 940
+
+```bash
+cd /home/sysop/dxspider-prod
+docker compose down
+docker ps -a --filter name=dxspider
+rm -f local_data/cluster.lck
+```
+
+### 9b. Restore recipe files (687 compose / Dockerfile / crontab / entrypoint)
+
+Prefer `*.687.bak` from the §4 upload step if present; otherwise restore from `$BACKUP`:
+
+```bash
+# Recipe — bak files (created during §4) or backup tree
+if [ -f Dockerfile.687.bak ]; then cp -a Dockerfile.687.bak Dockerfile
+else cp -a "$BACKUP/Dockerfile" Dockerfile; fi
+
+if [ -f docker-compose.yml.687.bak ]; then cp -a docker-compose.yml.687.bak docker-compose.yml
+else cp -a "$BACKUP/docker-compose.yml" docker-compose.yml; fi
+
+if [ -f local_cmd/crontab.687.bak ]; then cp -a local_cmd/crontab.687.bak local_cmd/crontab
+else cp -a "$BACKUP/local_cmd/crontab" local_cmd/crontab; fi
+
+# Host entrypoint.sh: live 687 has none (baked into the image). The §3 backup usually
+# has none either. After docker load of build687, use the image's /entrypoint.sh —
+# do not leave a 940 host entrypoint.sh in place if compose/build would COPY it again.
+rm -f entrypoint.sh
+```
+
+The restored **687** compose typically has **no** `7381` publish and may **not** mount `filter/` / `msg/` (those lived in the container layer on 687). That is expected. Loading `dxspider-prod-dxspider:build687` restores the pre-upgrade `/entrypoint.sh` inside the image.
+
+### 9c. Restore production config from `$BACKUP` (if 940 damaged it)
+
+Only if `connect/`, `local/`, or `local_cmd/` were changed or corrupted during the 940 attempt:
+
+```bash
+cp -a "$BACKUP/connect/." connect/
+cp -a "$BACKUP/local/." local/
+cp -a "$BACKUP/local_cmd/." local_cmd/
+ls connect/   # expect: da0bcc-7 k1ttt sk0mmr sk1mmr sm7iun-1 w1nr
+```
+
+**Optional — rewind node state** (overwrites post-upgrade DB / files; skip unless needed):
+
+```bash
+tar -C "$BACKUP/local_data" -cf - . | tar -C local_data -xf -
+cp -a "$BACKUP/dxusers-backup.db" local_data/dxusers.db
+rm -f local_data/cluster.lck local_data/dxusers.db-journal
+```
+
+**Optional — put filter/msg back into host dirs** (useful if you keep 940-style mounts, or to re-`docker cp` into a 687 container later):
+
+```bash
+cp -a "$BACKUP/filter/." filter/ 2>/dev/null || mkdir -p filter && cp -a "$BACKUP/filter/." filter/
+cp -a "$BACKUP/msg/." msg/ 2>/dev/null || mkdir -p msg && cp -a "$BACKUP/msg/." msg/
+```
+
+On pure 687 compose (no filter/msg binds), after the container is up you can restore into the writable layer:
+
+```bash
+# only after 687 container is running — see 9e
+# docker cp "$BACKUP/filter/." dxspider:/spider/filter/
+# docker cp "$BACKUP/msg/." dxspider:/spider/msg/
+```
+
+### 9d. Load the saved 687 image (prefer this over rebuilding)
+
+```bash
+test -s "$BACKUP/dxspider-image-build687.tar.gz"
+gzip -t "$BACKUP/dxspider-image-build687.tar.gz"
+gunzip -c "$BACKUP/dxspider-image-build687.tar.gz" | docker load
+# Expect: dxspider-prod-dxspider:build687 (same id as pre-upgrade, e.g. e08b6a159632)
+docker tag dxspider-prod-dxspider:build687 dxspider-prod-dxspider:latest
+docker images dxspider-prod-dxspider
+```
+
+Start **without rebuilding** so Compose does not compile a new image from the restored Dockerfile:
+
+```bash
+docker compose up -d --no-build
+docker compose ps
+docker inspect dxspider --format 'Image={{.Config.Image}} ID={{.Image}} RestartPolicy={{.HostConfig.RestartPolicy.Name}} Status={{.State.Status}}'
+```
+
+If `--no-build` still tries to build (older compose / missing image name), either fix the tag as above or temporarily set the service to `image: dxspider-prod-dxspider:build687` in `docker-compose.yml`, then `up -d --no-build`.
+
+**Avoid** `docker compose build` during rollback unless the saved tarball is unusable — a rebuild needs network and may not match the exact pre-upgrade image.
+
+### 9e. If 687 compose has no filter/msg mounts
+
+Re-copy from `$BACKUP` into the running container (687 stored these in the container layer):
+
+```bash
+docker cp "$BACKUP/filter/." dxspider:/spider/filter/
+docker cp "$BACKUP/msg/." dxspider:/spider/msg/
+```
+
+### 9f. Post-rollback verification checklist
+
+- [ ] Container **Up**, `RestartPolicy=unless-stopped`  
+- [ ] Image is the loaded **687** (`build687` / known id), not a fresh 940 build  
+- [ ] Telnet / banner shows **build 687** (not 940)  
+- [ ] Host ports: 23 / 7300 / 7373 / 3607 / 8001 / 8080 (687 map — **7381** may be absent; that is OK)  
+- [ ] `connect/` still has all six peer scripts; crontab has connect jobs (no requirement for bad* jobs on 687)  
+- [ ] Partners reconnect (`sk0mmr` / `sk1mmr` / `k1ttt` / `da0bcc-7` / `w1nr` / `sm7iun-1`)  
+- [ ] ttyd web console on 8080 works  
+- [ ] Sysop login **`W3LPL-9`** (not bare `W3LPL`)  
+- [ ] `usdb.v1` present; ignore `usdb.db` if 940 created it (687 uses `usdb.v1`)  
+
+```bash
+docker logs dxspider 2>&1 | grep -m1 'DXSpider v'
+docker exec dxspider sh -c 'for p in 7300 8001 8080; do (echo >/dev/tcp/127.0.0.1/$p) 2>/dev/null && echo port $p up || echo port $p DOWN; done'
+ss -ltn | egrep ':23 |:7300 |:7373 |:3607 |:8001 |:8080 '
+ls /home/sysop/dxspider-prod/connect
+```
+
+### 9g. If rollback itself fails
+
+Stop. Diff live trees against `$BACKUP` before deleting anything. Do **not** wipe `connect/` or `local/` blindly. Debug with `docker logs dxspider`, `docker compose ps`, and the §3a backup listing. The local PC tarball (`backups/dxspider-image-build-687.tar`) is integrity-only for this workstation; the **authoritative** VPS rollback image remains `$BACKUP/dxspider-image-build687.tar.gz`.
+
+---
+
+## 10. Differences from the local sandbox (do not carry these to VPS)
+
+The local sandbox **does** prove the image recipe (Debian 13, scm pin, official bad lists, build 940). It does **not** mirror production networking or ports.
+
+| | Local sandbox (verified §0a) | Production VPS target |
+|---|---|---|
+| Image tag | `dxsandbox/dxspider:940-trixie` | Built as `dxspider-prod-dxspider` from `Dockerfile.940-deploy` |
+| Container OS | Debian 13 / Perl 5.40.1 | Same (trixie) after upgrade |
+| DXSpider | build 940 / `83bb1495` from scm | Same pin |
+| Network | `internal: true` + socat gates; no internet | Public bridge; real internet required |
+| Host ports | Same map, but `127.0.0.1` only: 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; 7381 | 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; **7381** on all interfaces |
+| Data | Docker named volumes | Bind mounts under `~/dxspider-prod` |
+| Restart | `restart: "no"` | `unless-stopped` + `docker.service` enabled |
+| Entrypoint / ttyd / Admin | Same ttyd password as VPS; DXWeb Admin on 7381 | Deploy production `entrypoint.sh` (ttyd + Admin; not overwritten by sandbox) |
+| example.com | Local stub | Real DNS / outbound HTTP |
+| Bad-list cron download | Present in crontab but **fails offline** (by design) | Must succeed on VPS |
+| `connect/` + node config | Sandbox-only volumes | **Preserve** VPS `connect/`, `local/`, `local_data/`; only **`bad*`** is new |
+
+---
+
+## 11. Checklist summary
+
+- [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
+- [ ] **§3 / §3a:** VPS backup complete — `connect/` (6 peers), `local/`, `local_cmd/`, `dxusers-backup.db`, `local_data/`, filter/msg, `gzip -t` on 687 image tarball  
+- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
+- [ ] Confirm VPS `connect/` and `local/` unchanged after upload  
+- [ ] Populate host `filter/` and `msg/` from VPS backup (preserve existing)  
+- [ ] `docker compose down`; clear `cluster.lck`  
+- [ ] Activate 940 Dockerfile/compose names  
+- [ ] `docker compose build --pull --no-cache` && `up -d`  
+- [ ] Confirm `docker` enabled + `RestartPolicy=unless-stopped`  
+- [ ] **§7a post-start checklist** (build 940, ports, connect×6, bad*, partners, ttyd, Admin UI)  
+- [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
+- [ ] Confirm DXWeb Admin login as `W3LPL-9` with that password; Linux terminal as Unix `sysop`  
+- [ ] Optional reboot test (§8)  
+- [ ] Keep VPS `$BACKUP` until satisfied — **no** live rollback drill; use **§9** (full procedure) only if abandoning 940  
+
+Detail for the password step: see **§7c**. Rollback detail: **§9a–§9g**.
+
+---
+
+*End of runbook.*

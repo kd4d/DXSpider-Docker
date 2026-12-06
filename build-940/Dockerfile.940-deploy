@@ -1,0 +1,71 @@
+FROM debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Production image: DXSpider mojo build 940 (pinned).
+# Preferred sources only (no automatic GitHub fallbacks):
+#   code:      git://scm.dxcluster.org/spider
+#   bad lists: http://dxspider.dxcluster.net/download/   (NEW capability for this upgrade)
+# Build host needs egress to those URLs. Runtime needs normal internet
+# (partner links, cron downloads, external IP helpers as configured).
+#
+# Runtime PRESERVES production bind mounts from compose (not baked into this image):
+#   local/, local_data/, connect/, local_cmd/, filter/, msg/
+# Do not replace connect/ or local/ from this image — only refresh code + seed bad* lists.
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git curl ca-certificates perl build-essential \
+    libdbi-perl libdbd-sqlite3-perl libdigest-sha-perl \
+    libio-socket-ssl-perl libio-socket-inet6-perl libnet-telnet-perl \
+    libjson-perl libjson-xs-perl libcache-lru-perl libdata-structure-util-perl \
+    libtimedate-perl libmojolicious-perl libmath-round-perl \
+    libarchive-zip-perl libcurses-perl procps net-tools \
+    libnet-cidr-lite-perl \
+    libev-perl libdb-dev libhtml-parser-perl libmailtools-perl \
+    libwww-perl libio-pty-perl libauthen-sasl-perl \
+    libnet-smtp-ssl-perl libemail-sender-perl \
+    openssh-client openssh-server passwd \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd
+
+RUN curl -sSL https://cpanmin.us | perl - --notest LWP::Parallel::UserAgent
+
+RUN curl -sSL https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64 -o /usr/local/bin/ttyd \
+    && chmod +x /usr/local/bin/ttyd
+
+RUN useradd -m -u 1000 -s /bin/bash sysop
+
+ARG SPIDER_COMMIT=83bb14958536748a81ba22bb205536ab761250d1
+ARG SPIDER_REPO=git://scm.dxcluster.org/spider
+ARG DOWNLOAD_BASE=http://dxspider.dxcluster.net/download
+
+RUN git clone "$SPIDER_REPO" /spider \
+ && git -C /spider checkout "$SPIDER_COMMIT" \
+ && mkdir -p /spider/local /spider/local_data /spider/connect /spider/filter /spider/msg \
+ && chown -R sysop:sysop /spider
+
+# Official bad lists into initial_data. Report W3LPL; do not abort the build.
+RUN set -eux; \
+    for f in baddx badip.global badip.torexit badip.torrelay badip.vpn badip.curated \
+             badnode badspotter badword; do \
+      curl -fsSL "$DOWNLOAD_BASE/$f" -o "/spider/initial_data/$f"; \
+    done; \
+    curl -fsSL "$DOWNLOAD_BASE/badw_regex" -o "/spider/initial_data/badw_regex" || true; \
+    chown -R sysop:sysop /spider/initial_data; \
+    if grep -qE '^[[:space:]]*W3LPL[[:space:]]*=>' /spider/initial_data/badspotter; then \
+      echo "WARNING: official badspotter contains W3LPL" | tee /spider/initial_data/BADSPOTTER_W3LPL_WARNING; \
+    else \
+      echo "OK: official badspotter does not contain W3LPL" | tee /spider/initial_data/BADSPOTTER_W3LPL_OK; \
+      rm -f /spider/initial_data/BADSPOTTER_W3LPL_WARNING; \
+    fi
+
+# Production entrypoint (ttyd credentials) — must be the VPS/local production file,
+# never the sandbox entrypoint.
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh && chown sysop:sysop /entrypoint.sh
+
+WORKDIR /spider
+EXPOSE 7300 8001 8080 7381
+# Root entrypoint starts loopback sshd for DXWeb Admin Linux terminal, then drops to sysop.
+USER root
+ENTRYPOINT ["/entrypoint.sh"]
