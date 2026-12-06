@@ -1,0 +1,132 @@
+name: dxsandbox
+
+# Debian 12 bookworm sandbox. Default image tag: dxsandbox/dxspider:940
+# The dxspider container sits ONLY on an internal network
+# (no gateway: no internet, no LAN, no Windows host).  Socat gates publish
+# the upgrade port map on 127.0.0.1 only:
+#   23, 7300, 7373 -> container 7300 (users)
+#   3607, 8001     -> container 8001 (nodes)
+#   8080           -> ttyd
+#   7381           -> DXWeb Admin
+
+services:
+  dxspider:
+    image: ${DX_IMAGE:-dxsandbox/dxspider:940}
+    container_name: dxsandbox
+    restart: "no"
+    stop_grace_period: 60s
+    entrypoint: ["bash", "/entrypoint.sh"]
+    depends_on: [extip-stub]
+    networks: [backend]
+    volumes:
+      - ./entrypoint.sh:/entrypoint.sh:ro
+      - dxsb_local:/spider/local
+      - dxsb_local_data:/spider/local_data
+      - dxsb_local_cmd:/spider/local_cmd
+      - dxsb_connect:/spider/connect
+
+  # Stub for example.com:80 on the isolated network (find_local_ipaddr needs it).
+  # The four HTTPS IP services are NOT stubbed: they fail as they would offline.
+  extip-stub:
+    image: alpine/socat:latest
+    container_name: dxsandbox-extip
+    restart: "no"
+    command: ["TCP-LISTEN:80,fork,reuseaddr", "EXEC:/bin/sh /stub.sh"]
+    volumes:
+      - ./ifconfig-stub.sh:/stub.sh:ro
+    networks:
+      backend:
+        aliases: [example.com]
+
+  gate:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:7300,fork,reuseaddr", "TCP:dxsandbox:7300"]
+    ports:
+      - "127.0.0.1:7300:7300"
+    networks: [backend, front]
+
+  # Local-only bridge for the sandbox web console (ttyd on 8080). Bound to 127.0.0.1 only.
+  gate-web:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-web
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:8080,fork,reuseaddr", "TCP:dxsandbox:8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [backend, front]
+
+  # Host 23 -> container user port 7300. Localhost only.
+  gate-telnet23:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-telnet23
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:23,fork,reuseaddr", "TCP:dxsandbox:7300"]
+    ports:
+      - "127.0.0.1:23:23"
+    networks: [backend, front]
+
+  # Host 7373 -> container user port 7300. Localhost only.
+  gate-user7373:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-user7373
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:7373,fork,reuseaddr", "TCP:dxsandbox:7300"]
+    ports:
+      - "127.0.0.1:7373:7373"
+    networks: [backend, front]
+
+  # Host 3607 -> container node port 8001. Localhost only.
+  gate-node3607:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-node3607
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:3607,fork,reuseaddr", "TCP:dxsandbox:8001"]
+    ports:
+      - "127.0.0.1:3607:3607"
+    networks: [backend, front]
+
+  # Host 8001 -> container node port 8001. Localhost only.
+  gate-node8001:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-node8001
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:8001,fork,reuseaddr", "TCP:dxsandbox:8001"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks: [backend, front]
+
+  # Local-only bridge for DXWeb Admin (default port 7381).
+  gate-dxweb-admin:
+    image: alpine/socat:latest
+    container_name: dxsandbox-gate-dxweb-admin
+    restart: "no"
+    depends_on: [dxspider]
+    command: ["TCP-LISTEN:7381,fork,reuseaddr", "TCP:dxsandbox:7381"]
+    ports:
+      - "127.0.0.1:7381:7381"
+    networks: [backend, front]
+
+networks:
+  backend:
+    internal: true
+    # production Listeners.pm binds "::" so the container needs IPv6 (as in prod compose)
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+        - subnet: fd00:172:29::/64
+  front: {}
+
+volumes:
+  dxsb_local:
+  dxsb_local_data:
+  dxsb_local_cmd:
+  dxsb_connect:
