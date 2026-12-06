@@ -16,7 +16,7 @@ The upgrade has been prepared and checked on the local sandbox. It has not been 
 
 ## Passwords
 
-`WEB_PASS` and the ttyd basic-auth string are `????????` in every entrypoint and Dockerfile in this repository. Set a real password before building an image. Do not commit it.
+`WEB_PASS='????????'` is in each `entrypoint.sh`. The two build 687 Dockerfiles bake `sysop:????????` into the image. The build 940 and sandbox Dockerfiles do not embed a password; they use `entrypoint.sh`. Set a real password before building. Do not commit it. The files to edit are listed in `build-940/docs/DEPLOY_BUILD940_VPS.md` §1b.
 
 ## Development and provenance
 

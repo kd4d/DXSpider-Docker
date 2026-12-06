@@ -1,6 +1,6 @@
 # DXSpider on Hostinger VPS: current runbook
 
-In this repository the web-console password is the placeholder `????????` in `build-940/entrypoint.sh` and in the production Dockerfiles. The live password is not stored here.
+In this repository `WEB_PASS` and the build 687 ttyd string are the placeholder `????????`. Replace them before a build (DEPLOY §1b). Do not commit the real password.
 
 Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **DXSpider V1.57 build 687**, git commit `9b55f03ff870d50a9d3e57090dc7408035a4a2b1` (branch `mojo`, `git describe` = `1.57-687-g9b55f03f`).
 
@@ -12,7 +12,7 @@ Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **
 
 **Rollback to 687:** DEPLOY §9 (stop 940, restore recipe from `*.687.bak` or `$BACKUP`, optional config/state restore, `docker load` + `up --no-build`, post-rollback checks). Authoritative backup path from 2026-12-05: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z`.
 
-Secrets are not in this file. The web-console password is in `docker/entrypoint.sh`, and the Hostinger key and the No-IP credentials are kept outside this folder. Treat `backups/` as private.
+Secrets are not in this file. `entrypoint.sh` in this repository has `WEB_PASS='????????'`, not the live web-console password. Replace that placeholder before a build (DEPLOY §1b) and do not commit the real password. The Hostinger private key and the No-IP account file are not in this repository. On the operator PC they are `DXSpider\Archive\Hostinger` and `DXSpider\Archive\noip-duc.env.txt` (`NOIP_USERNAME` and `NOIP_PASSWORD` are set). Neither file is inside `backups/dxspider-preupgrade-20261202.tar.gz`. Treat that Archive directory and `backups/` as private.
 
 ## 1. Host
 
@@ -110,7 +110,7 @@ Each job needs its file in `spider/connect/`. All six are present.
 - `getdata.sh`: changes to `~/dxspider-prod/local_data/debug/2026` and extracts PC11 and PC61 lines.
 - `monitor_incoming.sh`: runs `sudo tcpdump` on ports 23, 7300, 7373, 8080, and 8001 and writes `/tmp/incoming2.txt`.
 - `monitor_incoming.sh` needs `sudo`, which requires a password for `sysop`.
-- `noip-duc_3.3.0/`: source for the No-IP client. The running service is `noip-duc.service`. Its configuration file holds the account credentials and was not copied (see section 10).
+- `noip-duc_3.3.0/`: source for the No-IP client. The running service is `noip-duc.service`. The VPS account file holds the credentials. The local copy is `DXSpider\Archive\noip-duc.env.txt` (section 10). That copy is not in this repository, the restore set, or the backup tar.
 
 ## 7. Restore set in this folder
 
@@ -119,7 +119,7 @@ Each job needs its file in `spider/connect/`. All six are present.
 | `docker/Dockerfile` | Pinned recipe: clones `dxspider` and checks out `9b55f03f...` |
 | `docker/Dockerfile.live-build687` | Exact copy of the Dockerfile used for the running image |
 | `docker/docker-compose.yml` | Live compose file |
-| `docker/entrypoint.sh` | `/entrypoint.sh` from the running container. Contains the web-console password. |
+| `docker/entrypoint.sh` | Production entrypoint. `WEB_PASS` is the placeholder `????????` until replaced (DEPLOY §1b). |
 | `docker/tmp/usdbraw.gz` | Leftover file in the compose directory |
 | `spider/local/`, `spider/connect/`, `spider/local_cmd/` | Bind-mounted trees |
 | `spider/local_data/` | Node state, as above. `dxusers.db` is a SQLite online backup. |
@@ -176,7 +176,7 @@ cd /spider && perl -I/spider/local -I/spider/perl /spider/perl/cluster.pl
 
 For a systemd unit, use `WorkingDirectory=/spider`, `User=sysop`, `ExecStartPre=-/bin/rm -f /spider/local_data/cluster.lck`, and `ExecStart=/usr/bin/perl -I/spider/local -I/spider/perl /spider/perl/cluster.pl`.
 
-The web console uses the same `ttyd` 1.7.7 binary as the container. Start it with the command in `docker/entrypoint.sh`, with credentials read from that file and not copied into any new document.
+The web console uses the same `ttyd` 1.7.7 binary as the container. Start it with the command in `docker/entrypoint.sh`. That file reads `WEB_PASS`, which is the placeholder `????????` until replaced (DEPLOY §1b). Do not copy a real password into this document.
 
 Host port mapping, which replaces Docker's published ports: redirect `23` and `7373` to `7300`, and `3607` to `8001`. Leave `7300`, `8001`, `8080`, and `22` open.
 
@@ -190,7 +190,7 @@ Collected over SSH as root on this date, saved to `host/root-and-firewall.txt`:
 - **No `ufw`, no `firewalld`.**
 - **sshd:** port 22, `PermitRootLogin yes`, `PasswordAuthentication yes`, public key auth on.
 
-**No-IP credentials:** `/etc/default/noip-duc` contains the account name and password for the dynamic DNS client (`w3lpl.net`, `dxc.w3lpl.net`). The full file is stored in `Archive\noip-duc.env.txt`, outside the backup archive. Change that password at No-IP, because it appeared in plain text in this session. The `noip-duc` service is running.
+**No-IP credentials:** On the VPS, `/etc/default/noip-duc` contains the account name and password for the dynamic DNS client (`w3lpl.net`, `dxc.w3lpl.net`). The checked local copy is `DXSpider\Archive\noip-duc.env.txt` on the operator PC, and `NOIP_USERNAME` and `NOIP_PASSWORD` are set there in plain text. That file is not in this repository and is not inside `backups/dxspider-preupgrade-20261202.tar.gz`. The `noip-duc` service is running.
 
 **Still outside the VM:** the Hostinger control-panel firewall for 22, 23, 7300, 7373, 3607, 8001, and 8080 is not visible over SSH. Check it in hPanel.
 

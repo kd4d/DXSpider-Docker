@@ -1,6 +1,6 @@
 # Deploy DXSpider build 940 to w3lpl.net (Hostinger VPS)
 
-The copy of `entrypoint.sh` in this repository sets `WEB_PASS` to `????????`. Put the real web-console password in that file on the machine that builds the image, and do not commit it. This upgrade has not been applied to the live VPS.
+Before building or uploading, replace the placeholder password in `entrypoint.sh`. See **§1b**. Do not commit the real password. This upgrade has not been applied to the live VPS.
 
 Prepared 2026-12-05 after sandbox validation (Debian 13 / Perl 5.40 / commit `83bb1495`) and a live read-only check of `srv1849451` (`147.79.74.113`).
 
@@ -114,7 +114,7 @@ Local staging files (this PC):
 |---|---|
 | `docker/Dockerfile.940-deploy` | New production Dockerfile (`EXPOSE` includes 7381; `openssh-client`/`openssh-server` for Admin Linux terminal; seeds `bad*` into `initial_data` only) |
 | `docker/docker-compose.940.yml` | Compose with same ports + **7381** + bind mounts that **preserve** `connect`/`local`/`local_data` + `filter`/`msg` + `unless-stopped` |
-| `docker/entrypoint.sh` | Production ttyd + **DXWeb Admin** + loopback **sshd** entrypoint (VPS password; deploy copies this file — it is not overwritten by the sandbox) |
+| `docker/entrypoint.sh` | Production ttyd + **DXWeb Admin** + loopback **sshd** entrypoint. Published with `WEB_PASS='????????'`. Replace that placeholder before upload (§1b). Deploy copies this file — it is not overwritten by the sandbox. |
 | `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) + **new** bad-list jobs |
 | `spider/local_cmd/crontab.prod-687-as-captured` | Untouched pre-merge backup of connect-only crontab |
 | `spider/connect/` | Reference capture only — **VPS `connect/` wins**; do not blindly `scp -r` over production |
@@ -122,18 +122,45 @@ Local staging files (this PC):
 | `backups/dxspider-image-build-687.tar` | Local 687 image capture — `docker load` in §2 (integrity only) |
 | `scripts/verify-local-687-image.ps1` | Helper for the §2 local image load check |
 
-Sandbox reference (re-checked §0a): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin on 7381. Isolation-only compose/gates. Sandbox ttyd + Admin password match production; still deploy from `DXSpider\docker\entrypoint.sh` (same credentials, production startup text).
+Sandbox reference (re-checked §0a): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin on 7381. Isolation-only compose/gates. Still deploy from the production `entrypoint.sh`, not the sandbox copy.
+
+### 1b. Replace the placeholder password
+
+`entrypoint.sh` is published with a placeholder, not a live password:
+
+```bash
+WEB_PASS='????????'
+```
+
+Before any image build or upload, replace `????????` with the web-console password. That one assignment is the only password in the file. The script then uses it in both places:
+
+- ttyd on port 8080 (`sysop:${WEB_PASS}`)
+- the container Unix password for `sysop` (`chpasswd`), which the DXWeb Admin Linux terminal uses over loopback ssh
+
+Files that ship with this placeholder:
+
+| File | When to edit it |
+|---|---|
+| `DXSpider\docker\entrypoint.sh` | Required. This is the file §4 uploads and `Dockerfile.940-deploy` copies into the image. |
+| `build-940/entrypoint.sh` in DXSpider-Docker | Same text as the working copy. Edit it too if you build from the repository, and do not commit the real password. |
+| `Hamradio\Sandbox\docker\entrypoint.sh` | Same placeholder. Set it to the same password before rebuilding the sandbox. |
+| `sandbox-940-bookworm/entrypoint.sh` and `sandbox-940-trixie/entrypoint.sh` | Same placeholder, for a rebuild from the repository. Do not commit the real password. |
+
+The build 687 Dockerfiles (`production-vps/Dockerfile` and `Dockerfile.live-build687`, and `DXSpider\docker\Dockerfile` / `Dockerfile.live-build687`) bake `sysop:????????` into an image recipe. Those files are not used for the 940 build. Leave them as placeholders unless you are rebuilding build 687.
+
+After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7c). That cluster password is not stored in `entrypoint.sh`.
 
 ---
 
 ## 2. Pre-flight on your Windows PC
 
-1. Confirm you can SSH:  
+1. **§1b.** Confirm `entrypoint.sh` no longer contains `WEB_PASS='????????'`.
+2. Confirm you can SSH:  
    `ssh -i Archive\Hostinger sysop@147.79.74.113`
-2. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
-3. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
-4. Optional: open Hostinger hPanel and confirm firewall still allows 22, 23, 7300, 7373, 3607, 8001, 8080, and **7381** (DXWeb Admin; HTTP — put behind TLS/proxy later if desired).
-5. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
+3. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
+4. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
+5. Optional: open Hostinger hPanel and confirm firewall still allows 22, 23, 7300, 7373, 3607, 8001, 8080, and **7381** (DXWeb Admin; HTTP — put behind TLS/proxy later if desired).
+6. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
 
 ```powershell
 # Expect ~165+ MB file from the 2026-12-02 capture
@@ -238,7 +265,7 @@ scp -i $key .\spider\local_cmd\crontab ${dst}/local_cmd/crontab
 
 **Entrypoint today (687):** there is **no** `entrypoint.sh` on the VPS host project dir — it is baked into the image as `/entrypoint.sh` (`USER sysop`). The 940 deploy **adds** a host `entrypoint.sh` so `Dockerfile.940-deploy` can `COPY` it (ttyd + DXWeb Admin + loopback sshd; image runs as root then drops to sysop).
 
-**Critical:** upload `DXSpider\docker\entrypoint.sh` (production). It has the VPS ttyd password **and** starts DXWeb Admin on 7381; `Dockerfile.940-deploy` `COPY`s it. The sandbox entrypoint matches those credentials/Admin startup — still deploy the production file.
+**Critical:** upload `DXSpider\docker\entrypoint.sh` (production) only after §1b. `WEB_PASS` must be the real web-console password, not `????????`. That file also starts DXWeb Admin on 7381, and `Dockerfile.940-deploy` `COPY`s it. Do not upload a sandbox entrypoint in its place. Do not commit the filled-in password.
 
 Seed `filter` and `msg` host directories from the backup you just made on the VPS (preferred — freshest):
 
@@ -562,7 +589,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 | Host ports | Same map, but `127.0.0.1` only: 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; 7381 | 23, 7300, 7373 → 7300; 3607, 8001 → 8001; 8080; **7381** on all interfaces |
 | Data | Docker named volumes | Bind mounts under `~/dxspider-prod` |
 | Restart | `restart: "no"` | `unless-stopped` + `docker.service` enabled |
-| Entrypoint / ttyd / Admin | Same ttyd password as VPS; DXWeb Admin on 7381 | Deploy production `entrypoint.sh` (ttyd + Admin; not overwritten by sandbox) |
+| Entrypoint / ttyd / Admin | DXWeb Admin on 7381. `WEB_PASS` is `????????` until you edit it | Deploy production `entrypoint.sh` after §1b (ttyd + Admin; not the sandbox file) |
 | example.com | Local stub | Real DNS / outbound HTTP |
 | Bad-list cron download | Present in crontab but **fails offline** (by design) | Must succeed on VPS |
 | `connect/` + node config | Sandbox-only volumes | **Preserve** VPS `connect/`, `local/`, `local_data/`; only **`bad*`** is new |
@@ -571,6 +598,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 
 ## 11. Checklist summary
 
+- [ ] **§1b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password. The same placeholder is replaced in any sandbox or repository copy you will build. The real password is not committed.
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
 - [ ] **§3 / §3a:** VPS backup complete — `connect/` (6 peers), `local/`, `local_cmd/`, `dxusers-backup.db`, `local_data/`, filter/msg, `gzip -t` on 687 image tarball  
 - [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, merged `crontab` — **not** `connect/` / `local/` / `local_data/`  

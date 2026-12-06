@@ -6,7 +6,7 @@ Recipe for the VPS cutover from build 687 to build 940. It has not been applied.
 
 `docker-compose.940.yml` keeps every live host port and adds `7381:7381` for DXWeb Admin. Bind mounts keep production `local/`, `local_data/`, `connect/`, and `local_cmd/`, and add `filter/` and `msg/`. IPv6 uses the same subnets as the live compose (`172.28.0.0/16`, `fd00:172:28::/64`). Restart policy is `unless-stopped`.
 
-`entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, and DXWeb Admin on 7381 after port 27754 is up. `WEB_PASS` is `????????`. Set the real password before building. Do not commit it.
+`entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, and DXWeb Admin on 7381 after port 27754 is up. `WEB_PASS` is `????????`. Replace that placeholder before building, as described in `docs/DEPLOY_BUILD940_VPS.md` §1b. The same placeholder is in the sandbox entrypoints and in the build 687 Dockerfiles. Do not commit the real password.
 
 `local_cmd/crontab` keeps the six production `connect` jobs and adds bad-list downloads. Upstream asks each node to pick its own minute between 15 and 40, and not to assume a later job starts after a download finishes. The sample minute 24 is not used, and no two downloads share a minute. Downloads run once a day in the 06:00 UTC hour at minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40. Loads run together at 06:50 UTC.
 

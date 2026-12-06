@@ -2,6 +2,8 @@
 
 The live VPS does not publish port 7381. The build 940 container keeps every production port and adds 7381. That cutover has not been run.
 
+Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh`. See `DEPLOY_BUILD940_VPS.md` §1b. Do not commit the real password.
+
 Checked against the running systems, not the draft notes in this repository.
 
 ## Production VPS (running now)
@@ -39,7 +41,7 @@ The upgrade container keeps every production publish and adds 7381.
 | 8080 | 8080 | Web terminal (ttyd) |
 | 7381 | 7381 | DXWeb Admin |
 
-The files in this repository match the **live production** port map. They do not publish or open 7381. The upgrade container, validated on the sandbox, is the one that adds 7381 on top of the production ports above. Do not add 7381 to the current production compose or firewall.
+`production-vps/` matches the live port map and does not publish 7381. `build-940/docker-compose.940.yml` adds 7381 on top of those ports. The sandbox compose files publish that same map on `127.0.0.1` only. Do not add 7381 to `production-vps/`.
 
 Do not drop 23, 7373, or 3607 when adding 7381. Also allow TCP 7381 on the provider firewall. The DXWeb server on port 7380 is not published.
 
