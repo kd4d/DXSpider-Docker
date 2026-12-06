@@ -159,7 +159,7 @@ After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7
    `ssh -i Archive\Hostinger sysop@147.79.74.113`
 3. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
 4. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
-5. Optional: open Hostinger hPanel and confirm firewall still allows 22, 23, 7300, 7373, 3607, 8001, 8080, and **7381** (DXWeb Admin; HTTP — put behind TLS/proxy later if desired).
+5. **§3b.** On cutover day, take a new VPS backup, then make the host changes listed there. Allow TCP **7381** in the Hostinger panel. Do not open **7380**. Do not edit `/etc/nftables.conf` for this upgrade.
 6. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
 
 ```powershell
@@ -238,7 +238,41 @@ ls -la "$BACKUP/connect"
 
 Keep `$BACKUP` until 940 is confirmed. Rollback uses this VPS tree + `docker load` of the 687 image (see §9). **No live rollback drill** on production — verifying the backup here (and the local image load in §2) is the prep; if cutover and rollback both fail, debug from these artifacts.
 
-**Done 2026-12-05:** local §2 `docker load` of `backups/dxspider-image-build-687.tar` succeeded (image id `e08b6a159632`). VPS §3/§3a backup created and inspected: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z` (connect×6, local, local_cmd, dxusers 75 599 872 bytes, filter/msg, 687 image gzip 165M `gzip -t` OK). Helper: `scripts/vps-pre940-backup.sh`.
+**Done 2026-12-05:** local §2 `docker load` of `backups/dxspider-image-build-687.tar` succeeded (image id `e08b6a159632`). VPS §3/§3a backup created and inspected: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z` (connect×6, local, local_cmd, dxusers 75 599 872 bytes, filter/msg, 687 image gzip 165M `gzip -t` OK). Helper: `scripts/vps-pre940-backup.sh`. That copy stays as a known rollback image. It is not the cutover backup: run §3 again on cutover day (§3b).
+
+---
+
+## 3b. Cutover-day backup, passwords, and host changes
+
+Do this list before `docker compose down`. TCP 7381 on the provider firewall is one item. The rest are required too.
+
+### Passwords
+
+1. On this PC, edit `DXSpider\docker\entrypoint.sh` and replace `WEB_PASS='????????'` with the web-console password (§1b). That one value is ttyd on port 8080 and the container Unix password for `sysop`. Do not commit it. Do not upload the file while it still contains `????????`.
+2. After 940 is up, and not before, set the DXSpider password for `W3LPL-9` to that same value (§6a, then §7c). Admin login needs that cluster password. The entrypoint does not set it.
+
+### Fresh backup
+
+Run **§3** and **§3a** again with a new timestamp before stopping the node. The 2026-12-05 tree remains. Contest traffic will have changed `dxusers` and spots since then. Do not cut over on the December 5 backup alone.
+
+### What changes on the VPS host
+
+| Host path or setting | Cutover action |
+|---|---|
+| `/home/sysop/dxspider-prod/Dockerfile` | Replace with `Dockerfile.940-deploy` after saving `Dockerfile.687.bak` (§4). |
+| `/home/sysop/dxspider-prod/docker-compose.yml` | Replace with `docker-compose.940.yml`. Adds publish `7381:7381` and bind mounts for `filter/` and `msg/`. Keeps 23, 7300, 7373, 3607, 8001, and 8080. |
+| `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, and DXWeb Admin. |
+| `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. Bad-list downloads and loads are new. This file is on the host and is bind-mounted. |
+| `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
+| Hostinger hPanel firewall | Allow TCP **7381**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 as they are. Do not allow **7380**. |
+| `docker.service` | Already enabled. Confirm it stays `enabled` after the new container is up (§6). Restart policy stays `unless-stopped`. |
+
+### What you do not change on the host
+
+- `connect/`, `local/`, and `local_data/` — do not upload over them. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
+- `/etc/nftables.conf` — the `host_block` table drops listed sources. It is not the allow list for these ports. Docker publishes 7381 the same way it publishes 8080 when the new compose starts. This host has no `ufw` and no `firewalld`.
+- Host `sshd`, the `sysop` account, and `noip-duc`. Loopback `sshd` for the Admin Linux terminal is inside the container, started by `entrypoint.sh`.
+- No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container.
 
 ---
 
@@ -342,6 +376,39 @@ docker inspect dxspider --format 'RestartPolicy={{.HostConfig.RestartPolicy.Name
 ```
 
 If `docker` were ever disabled: `sudo systemctl enable --now docker` (needs sudo).
+
+### 6a. Start DXWeb Admin
+
+DXWeb Admin is not a host service. `entrypoint.sh` starts it inside the container after internal cluster port **27754** is up: `perl /spider/dxweb-admin/admin.pl` listening on **7381**. Do not install `dxweb-admin.service` on the VPS. Do not publish port **7380**.
+
+After `docker compose up -d`, confirm the process is running:
+
+```bash
+docker logs dxspider 2>&1 | grep -E 'Port 27754 up|Starting DXWeb Admin|Listening at'
+docker exec dxspider sh -c 'ps -ef | grep "[a]dmin.pl" || echo "admin.pl NOT RUNNING"'
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+```
+
+Expect HTTP **200**. If `admin.pl` is not running, wait until 27754 is up, then start one copy:
+
+```bash
+docker exec dxspider sh -c '(echo >/dev/tcp/127.0.0.1/27754) && echo 27754 up || echo 27754 DOWN'
+docker exec -d -u sysop -w /spider/dxweb-admin \
+  -e DXSPIDER_ROOT=/spider \
+  -e DXS_HOST=127.0.0.1 \
+  -e DXS_PORT=27754 \
+  -e DXWEB_HOST=0.0.0.0 \
+  -e DXWEB_PORT=7381 \
+  -e DXWEB_CLIENT_PORT=7380 \
+  -e DXWEB_CLIENT_SCHEME=http \
+  -e DXWEB_CLIENT_HOST=127.0.0.1 \
+  -e DXWEB_SCHEME=http \
+  -e MOJO_REVERSE_PROXY=0 \
+  dxspider perl /spider/dxweb-admin/admin.pl
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7381/
+```
+
+Then set the `W3LPL-9` DXSpider password (§7c) and log in to Admin with that password. The Unix `sysop` password for the Admin Linux terminal is the `WEB_PASS` you put in `entrypoint.sh` before the build.
 
 ---
 
@@ -598,9 +665,10 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 
 ## 11. Checklist summary
 
-- [ ] **§1b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password. The same placeholder is replaced in any sandbox or repository copy you will build. The real password is not committed.
+- [ ] **§1b / §3b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password before upload. The real password is not committed.
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
-- [ ] **§3 / §3a:** VPS backup complete — `connect/` (6 peers), `local/`, `local_cmd/`, `dxusers-backup.db`, `local_data/`, filter/msg, `gzip -t` on 687 image tarball  
+- [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
+- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, and host `filter/` + `msg/` are in place. Hostinger allows TCP 7381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
 - [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
 - [ ] Confirm VPS `connect/` and `local/` unchanged after upload  
 - [ ] Populate host `filter/` and `msg/` from VPS backup (preserve existing)  
@@ -608,6 +676,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] Activate 940 Dockerfile/compose names  
 - [ ] `docker compose build --pull --no-cache` && `up -d`  
 - [ ] Confirm `docker` enabled + `RestartPolicy=unless-stopped`  
+- [ ] **§6a:** `admin.pl` is running in the container and `http://127.0.0.1:7381/` returns 200. Start it with the §6a command if the entrypoint did not.  
 - [ ] **§7a post-start checklist** (build 940, ports, connect×6, bad*, partners, ttyd, Admin UI)  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] Confirm DXWeb Admin login as `W3LPL-9` with that password; Linux terminal as Unix `sysop`  

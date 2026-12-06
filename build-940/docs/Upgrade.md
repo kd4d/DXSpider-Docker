@@ -2,7 +2,7 @@
 
 The live VPS does not publish port 7381. The build 940 container keeps every production port and adds 7381. That cutover has not been run.
 
-Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh`. See `DEPLOY_BUILD940_VPS.md` §1b. Do not commit the real password.
+Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change (not only TCP 7381). §6a starts `admin.pl` in the container. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
 
 Checked against the running systems, not the draft notes in this repository.
 
