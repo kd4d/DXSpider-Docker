@@ -30,7 +30,7 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | Bad lists in image | From `http://dxspider.dxcluster.net/download/`; marker `BADSPOTTER_W3LPL_OK`; **0** `W3LPL` in `initial_data` and `local_data` badspotter |
 | USDB | `usdb.v1` present; `usdb.db` created (61,775,872 bytes) |
 | `dxusers.db` | `integrity_check=ok`, **177,255** users |
-| Crontab in volume | Bad-list downloads at distinct minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40 past 06:00 UTC. Loads at **06:50 UTC** |
+| Crontab in volume | At this check: bad-list downloads at minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40 past 06:00 UTC, loads at **06:50 UTC**. The CTY.DAT and USDB example in §1a was not in that volume |
 
 **Deployable recipe alignment:** production staging files `docker/Dockerfile.940-deploy` and `docker/docker-compose.940.yml` match this sandbox image lineage (trixie + scm + official bad lists + pin `83bb1495`), but use the **production** port map, bind mounts, `restart: unless-stopped`, and production `entrypoint.sh`.
 
@@ -63,7 +63,7 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | Code source | `git://scm.dxcluster.org/spider` (preferred / Dirk) |
 | Bad lists at image build | `http://dxspider.dxcluster.net/download/` (**new** for this upgrade) |
 | Container OS | Debian **13** (`trixie-slim`), Perl 5.40 |
-| Crontab | Existing production **connect** schedule retained **plus** new bad-list downloads (distinct minutes 15–40, not 24) and loads at 06:50 UTC |
+| Crontab | Existing **connect** lines retained. §1a adds an example for bad lists, CTY.DAT, and USDB. Change those times. A sysop can also change the intervals. Keplerian elements and `set/external_ip` are left out |
 | Ports | Production map (23 / 7300 / 7373 / 3607 / 8001 / 8080). Compose adds `127.0.0.1:17381:17381` only. Public Admin is host Caddy on **80** and **443** |
 | DXWeb Admin | `entrypoint.sh` starts `admin.pl` on `127.0.0.1:7381` (`DXWEB_SCHEME=http`) and a relay on `17381`. Caddy on the host terminates TLS for `https://w3lpl.net/`. Login as `W3LPL-9` with the ttyd web-console password (priv ≥ 9 + password required) |
 
@@ -71,26 +71,28 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 
 | | Keep on the VPS (authoritative live data) | New / replaced by this upgrade |
 |---|---|---|
-| **`connect/`** | **Keep.** Partner scripts (`sk0mmr`, `sk1mmr`, `k1ttt`, `da0bcc-7`, `w1nr`, `sm7iun-1`). Do **not** delete or overwrite from the image or from the git copies. The repository copies of `da0bcc-7` and `sm7iun-1` contain `????????` where the partner password belongs. | — |
+| **`connect/`** | **Keep the files already on the VPS** at `/home/sysop/dxspider-prod/connect/` (`sk0mmr`, `sk1mmr`, `k1ttt`, `da0bcc-7`, `w1nr`, `sm7iun-1`). The upgrade does not read `production-vps/connect/` from the git repository. Those git copies are an archive, and two of them contain `????????`. | — |
 | **`local/`** | **Keep.** `DXVars.pm`, `Listeners.pm`, node identity / listeners. | — |
-| **`local_data/`** | **Keep.** Users DB, usdb, motd, spots, logs, existing local files. | Official **`bad*`** lists (seed from image `initial_data` and/or daily download). |
-| **`local_cmd/crontab`** | **Keep** every existing `connect …` line (same schedule as 687). | Append-only **bad\*** download + `load/bad*` jobs. |
+| **`local_data/`** | **Keep.** Users DB, usdb, motd, spots, logs, existing local files. | Official **`bad*`** lists (seed from image `initial_data` and/or the example download). The example crontab can also refresh CTY.DAT and USDB. |
+| **`local_cmd/crontab`** | **Keep** every existing `connect …` line (same schedule as 687). | Example bad-list, CTY.DAT, and USDB jobs (§1a). Change the times. Intervals in the example can be changed. |
 | **`filter/`**, **`msg/`** | **Keep** (export from container before recreate; then bind-mount). | Compose now mounts them so rebuilds do not lose them. |
 | Image / entrypoint / compose | — | New Dockerfile (940 + openssh + bad\* seed), entrypoint (ttyd + loopback Admin + relay + loopback sshd), compose (`127.0.0.1:17381` only, filter/msg mounts). Host Caddy is separate (§3b). |
 
-**Rule:** upgrade = new **code image** + **bad\*** capability. Production **configuration and `connect/` stay**.
+**Rule:** upgrade = new **code image** plus the §1a example crontab (bad lists, CTY.DAT, USDB). Production **configuration and `connect/` stay**. Change the example times.
 
-### 1a. Bad-list crontab
+### 1a. Example crontab (bad lists, CTY.DAT, USDB)
 
-Upstream (`cmd/Commands_en.hlp` in the pinned tree) asks each node to pick its own download minute so nodes do not all fetch at once:
+The clock times in this section are an example. Change them so your node is not on the same minutes as every other node. Each sysop can also change how often a group runs. Keep the `connect` lines already on the node. Keplerian elements and `set/external_ip` are left out of this example. A node with a fixed address has nothing for `set/external_ip` to update.
+
+Upstream (`cmd/Commands_en.hlp` in the pinned tree) asks each node to pick its own bad-list download minute so nodes do not all fetch at once:
 
 > Crontab example (choose a random minute between 15 and 40):
 >
 > `24 * * * * run_cmd('download http://dxspider.dxcluster.net/download/badip.*')`
 
-The same help text says a later cron job must not assume the download has finished. Do not use the example minute **24**.
+The same help text says a later cron job must not assume the download has finished. Use a minute other than the sample minute **24**. Give each download its own minute.
 
-This node downloads once a day, during the 06:00 UTC hour. Each list has its own minute in that 15–40 range. No two downloads share a minute. The loads run at **06:50 UTC**, after the 06:40 download.
+**Bad lists.** The example runs once a day in the 06:00 UTC hour. Weekly is enough if you want a longer interval. Loads in the example are at **06:50 UTC**, after the 06:40 download.
 
 | UTC | Job |
 |-----|-----|
@@ -106,7 +108,25 @@ This node downloads once a day, during the 06:00 UTC hour. Each list has its own
 | 06:40 | `download .../badip.curated` |
 | 06:50 | `load/badspotter`, `load/badnode`, `load/baddx`, `load/badwords`, `load/badip` |
 
-The lines are in `spider/local_cmd/crontab` and in the sandbox seed `Hamradio/Sandbox/seed/local_cmd/crontab`. `crontab.prod-687-as-captured` stays connect-only.
+**CTY.DAT.** The example is daily at 03:00 UTC. Change the hour, and lengthen the interval if you prefer. `create_prefix.pl` reads `local_data/cty.dat` and `local_data/wpxloc.raw` and writes `local_data/prefix_data.pl`. The reload command on this build is `load/prefixes`.
+
+| UTC | Job |
+|-----|-----|
+| 03:00 | `download http://www.country-files.com/cty/cty.dat` |
+| 03:02 | `download http://www.country-files.com/cty/wpxloc.raw` |
+| 03:06 | `spawn("/spider/perl/create_prefix.pl")` |
+| 03:09 | `load/prefixes` |
+
+**USDB.** The FCC callsign database. `show/usdb` prints city and state. User records stay in `dxusers.db`. The example is weekly, Monday at 07:00 UTC. Weekday `0` is Sunday and `6` is Saturday. Change the day and the hour. `load/usdb` pauses the node for several minutes, so pick an hour when that pause is acceptable.
+
+| UTC | Job |
+|-----|-----|
+| Monday 07:00 | `download https://ftp.w1nr.net/usdbraw.gz` |
+| Monday 07:02 | `spawn("/spider/perl/create_usdb.pl /spider/local_data/usdbraw.gz")` |
+| Monday 07:06 | `load/usdb` |
+| Monday 07:09 | `spawn("rm -f /spider/local_data/usdbraw.gz")` |
+
+The lines are in `spider/local_cmd/crontab` and in the sandbox seed `Hamradio/Sandbox/seed/local_cmd/crontab`. `crontab.prod-687-as-captured` stays connect-only. The sandbox volume check in §0a recorded the bad-list example only.
 
 Local staging files (this PC):
 
@@ -116,9 +136,9 @@ Local staging files (this PC):
 | `docker/docker-compose.940.yml` | Production ports plus **`127.0.0.1:17381:17381`**. Does not publish 7381. Bind mounts preserve `connect`/`local`/`local_data` and add `filter`/`msg`. `unless-stopped` |
 | `docker/entrypoint.sh` | Production ttyd + loopback **DXWeb Admin** + relay on 17381 + loopback **sshd**. Published with `WEB_PASS='????????'`. Replace that placeholder before upload (§1b). Deploy this file, not the sandbox copy |
 | `docker/Caddyfile` | Host Caddy site for `w3lpl.net`. Replace `replace-me@example.com` before use (§3b). Installed on the VPS as `/etc/caddy/Caddyfile`, not inside the container |
-| `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) + **new** bad-list jobs |
+| `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) plus the §1a example (bad lists, CTY.DAT, USDB). Change the times |
 | `spider/local_cmd/crontab.prod-687-as-captured` | Untouched pre-merge backup of connect-only crontab |
-| `spider/connect/` | Reference capture only — **VPS `connect/` wins**; do not blindly `scp -r` over production |
+| `spider/connect/` on this PC, and `production-vps/connect/` in git | Archive only. The upgrade does not read either tree. The scripts that run are the ones already in `/home/sysop/dxspider-prod/connect/` |
 | `spider/filter`, `spider/msg` | Captured copies to seed host bind mounts if VPS export is unavailable |
 | `backups/dxspider-image-build-687.tar` | Local 687 image capture — `docker load` in §2 (integrity only) |
 | `scripts/verify-local-687-image.ps1` | Helper for the §2 local image load check |
@@ -263,7 +283,7 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 | `/home/sysop/dxspider-prod/Dockerfile` | Replace with `Dockerfile.940-deploy` after saving `Dockerfile.687.bak` (§4). |
 | `/home/sysop/dxspider-prod/docker-compose.yml` | Replace with `docker-compose.940.yml`. Keeps 23, 7300, 7373, 3607, 8001, and 8080. Adds `127.0.0.1:17381:17381` for the Admin relay. Does not publish 7381. Adds bind mounts for `filter/` and `msg/`. |
 | `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, DXWeb Admin on `127.0.0.1:7381`, and the relay on `17381`. |
-| `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. Bad-list downloads and loads are new. This file is on the host and is bind-mounted. |
+| `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. The new lines are the §1a example (bad lists, CTY.DAT, USDB). Change those times, and change the intervals if you want a different cadence. This file is on the host and is bind-mounted. |
 | `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
 | Hostinger hPanel firewall | Allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Full list below. |
 | `/etc/caddy/Caddyfile` and the `caddy` service | **New host service.** Install Debian Caddy, replace the stock site block with `docker/Caddyfile` after putting a real email in it, and enable the service. Caddy is not inside the container. |
@@ -271,7 +291,7 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 
 ### What you do not change on the host
 
-- `connect/`, `local/`, and `local_data/` — do not upload over them. The git copies under `production-vps/connect/` are reference files. `da0bcc-7` and `sm7iun-1` in git use `????????` and must not replace the live scripts. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
+- `connect/`, `local/`, and `local_data/` stay as they are on the VPS. The upgrade does not read `production-vps/connect/` from git, and it does not upload `spider/connect/` from this PC. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
 - `/etc/nftables.conf` — the `host_block` table drops listed sources. It is not the allow list for these ports. This host has no `ufw` and no `firewalld`.
 - Host `sshd`, the `sysop` account, and `noip-duc`. Loopback `sshd` for the Admin Linux terminal is inside the container, started by `entrypoint.sh`.
 - No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container. Caddy is the host service that faces the internet.
@@ -537,7 +557,7 @@ Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
 
 Partner links should reconnect from the **preserved** `connect/` scripts via the retained crontab lines. Confirm `ls /home/sysop/dxspider-prod/connect` still lists those six files.
 
-**New** bad-list jobs are in §1a. Upstream asks for a download minute between 15 and 40, not the sample minute 24. This node uses a distinct minute in that range for each list, during the 06:00 UTC hour, and loads at **06:50 UTC**. To force once after upgrade (optional):
+The example schedule is in §1a. Change the times, and change the intervals if you want a different cadence. Upstream asks for a bad-list download minute between 15 and 40, other than the sample minute 24, with one download per minute. To force the bad lists once after upgrade (optional):
 
 ```text
 # in DXSpider console as sysop:
@@ -734,7 +754,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
 - [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/`, and host Caddy are in place. hPanel allows TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. hPanel does not allow 7380, 7381, or 17381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
 - [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, and merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
-- [ ] Confirm VPS `connect/` and `local/` unchanged after upload  
+- [ ] Confirm VPS `connect/` and `local/` unchanged after upload. The upgrade did not read `production-vps/connect/` from git  
 - [ ] Populate host `filter/` and `msg/` from VPS backup (preserve existing)  
 - [ ] `docker compose down`; clear `cluster.lck`  
 - [ ] Activate 940 Dockerfile/compose names  

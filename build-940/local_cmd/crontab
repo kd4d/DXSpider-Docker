@@ -1,7 +1,10 @@
 # Production DXSpider crontab (from VPS capture).
 # PRESERVE: all connect-* lines below are the live production partner schedule — keep them.
-# NEW (build 940+): bad* download/load jobs at the bottom (dxspider.dxcluster.net).
-# Times are UTC (node default; use_localtime is NOT set).
+# EXAMPLE clock for the jobs added below. Times are UTC (use_localtime is NOT set).
+# Change these times for your node. Each sysop can also change how often a group runs.
+# Bad-list downloads: one minute each, between 15 and 40, other than the sample minute 24.
+# A later job must not assume a download has finished.
+# Keplerian elements and set/external_ip are left out of this example.
 # connect/ scripts themselves live in the bind-mounted connect/ directory — do not wipe them.
 
 # Runs every 2 minutes starting at minute 0 (Even minutes)
@@ -22,8 +25,8 @@
 # Runs every 3 minutes starting at minute 2
 2,5,8,11,14,17,20,23,26,29,32,35,38,41,44,47,50,53,56,59 * * * * run_cmd("connect sm7iun-1") unless connected("sm7iun-1")
 
-# Bad lists (build 940+). Each download has its own minute in 15-40 (not 24).
-# Loads run at 06:50 UTC, after the last download.
+# Bad lists. Example: once a day in the 06:00 UTC hour. Change the hour and the minutes.
+# Weekly is enough if you want a longer interval. Loads in this example are at 06:50 UTC.
 18 6 * * * run_cmd("download http://dxspider.dxcluster.net/download/baddx")
 16 6 * * * run_cmd("download http://dxspider.dxcluster.net/download/badip.global")
 39 6 * * * run_cmd("download http://dxspider.dxcluster.net/download/badip.torexit")
@@ -39,3 +42,18 @@
 50 6 * * * run_cmd("load/baddx")
 50 6 * * * run_cmd("load/badwords")
 50 6 * * * run_cmd("load/badip")
+
+# CTY.DAT and the prefix table. Example: daily at 03:00 UTC. Change the hour.
+# A longer interval is fine. create_prefix.pl reads both files from local_data.
+0 3 * * * run_cmd("download http://www.country-files.com/cty/cty.dat")
+2 3 * * * run_cmd("download http://www.country-files.com/cty/wpxloc.raw")
+6 3 * * * spawn("/spider/perl/create_prefix.pl")
+9 3 * * * run_cmd("load/prefixes")
+
+# US callsign database (FCC city and state). Example: weekly, Monday 07:00 UTC.
+# Weekday 0 is Sunday and 6 is Saturday. Change the day and the hour.
+# load/usdb pauses the node for several minutes.
+0 7 * * 1 run_cmd("download https://ftp.w1nr.net/usdbraw.gz")
+2 7 * * 1 spawn("/spider/perl/create_usdb.pl /spider/local_data/usdbraw.gz")
+6 7 * * 1 run_cmd("load/usdb")
+9 7 * * 1 spawn("rm -f /spider/local_data/usdbraw.gz")

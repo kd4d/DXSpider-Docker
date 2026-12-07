@@ -10,7 +10,7 @@ Recipe for the VPS cutover from build 687 to build 940. It has not been applied.
 
 `Caddyfile` is the host site for `https://w3lpl.net/`. Replace `replace-me@example.com` before installing it as `/etc/caddy/Caddyfile`. Caddy runs on the VPS, not in the container. hPanel must allow TCP 80 and 443 and must not allow 7381. The full port list is in `docs/DEPLOY_BUILD940_VPS.md` §3b.
 
-`local_cmd/crontab` keeps the six production `connect` jobs and adds bad-list downloads. Upstream asks each node to pick its own minute between 15 and 40, and not to assume a later job starts after a download finishes. The sample minute 24 is not used, and no two downloads share a minute. Downloads run once a day in the 06:00 UTC hour at minutes 16, 18, 23, 26, 29, 30, 31, 37, 39, and 40. Loads run together at 06:50 UTC.
+`local_cmd/crontab` keeps the six production `connect` jobs and adds an example schedule for bad lists, CTY.DAT, and the US callsign database (USDB). The clock times are an example. Change them. A sysop can also change how often each group runs. Upstream asks each node to pick its own bad-list minute between 15 and 40, other than the sample minute 24, and not to assume a later job starts after a download finishes. In the example, bad lists run once a day in the 06:00 UTC hour and load at 06:50 UTC, CTY.DAT is daily at 03:00 UTC, and USDB is weekly on Monday at 07:00 UTC. Keplerian elements and `set/external_ip` are left out. See `docs/DEPLOY_BUILD940_VPS.md` §1a.
 
 ## Documents
 

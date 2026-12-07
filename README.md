@@ -8,7 +8,7 @@ The upgrade has been prepared and checked on the local sandbox. It has not been 
 
 | Path | Contents |
 |------|----------|
-| `production-vps/` | Docker files, crontab, and partner `connect/` scripts that match the running node (build 687). No port 7381. `da0bcc-7` and `sm7iun-1` use `????????` in place of the partner password. |
+| `production-vps/` | Docker files and crontab for the running node (build 687). No port 7381. `connect/` is an archive only; the upgrade does not read it. `da0bcc-7` and `sm7iun-1` use `????????` in place of the partner password. |
 | `sandbox-940-bookworm/` | Isolated Debian 12 sandbox for build 940 (`dxsandbox/dxspider:940`). |
 | `sandbox-940-trixie/` | Isolated Debian 13 sandbox for build 940 (`dxsandbox/dxspider:940-trixie`). This is the sandbox that was left running. |
 | `build-940/` | Production upgrade recipe. Live ports stay. Admin is reached through host Caddy on 443, not by publishing 7381. |

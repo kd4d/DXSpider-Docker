@@ -4,7 +4,7 @@ In this repository `WEB_PASS` and the build 687 ttyd string are the placeholder 
 
 Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **DXSpider V1.57 build 687**, git commit `9b55f03ff870d50a9d3e57090dc7408035a4a2b1` (branch `mojo`, `git describe` = `1.57-687-g9b55f03f`).
 
-**Upgrade to build 940:** use [`DEPLOY_BUILD940_VPS.md`](DEPLOY_BUILD940_VPS.md). That cutover **keeps** production `connect/`, `local/`, and `local_data/` configuration; the **new** pieces are the 940 image, DXWeb Admin / openssh, and official **`bad*`** lists. Upstream asks each node to download those lists at its own minute between 15 and 40 (do not use the sample minute 24). This node's downloads are spread across 06:16–06:40 UTC and the loads run at 06:50 UTC (DEPLOY §1a). Do not replace `connect/` from the image or from a blind `scp -r`.
+**Upgrade to build 940:** use [`DEPLOY_BUILD940_VPS.md`](DEPLOY_BUILD940_VPS.md). That cutover **keeps** production `connect/`, `local/`, and `local_data/` configuration; the **new** pieces are the 940 image, DXWeb Admin / openssh, and the example crontab in DEPLOY §1a (bad lists, CTY.DAT, and USDB). Those times are an example. Change them. A sysop can also change the intervals. Keplerian elements and `set/external_ip` are left out. Do not replace `connect/` from the image or from a blind `scp -r`.
 
 **Before cutover:** (1) on this PC, `docker load` `backups/dxspider-image-build-687.tar` (or `scripts/verify-local-687-image.ps1`) for integrity; (2) on the VPS, run DEPLOY §3a and confirm the stamped pre-940 backup (including `connect/` and the gzipped 687 image) before building 940. No live rollback drill — if upgrade and rollback both fail, debug from those artifacts.
 

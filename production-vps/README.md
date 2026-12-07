@@ -16,4 +16,4 @@ Port 7381 is not published. Do not add it to this directory.
 
 `local_cmd/crontab` is the captured production schedule: the six partner `connect` jobs only. It has no bad-list downloads. That schedule is still what the live node runs.
 
-`connect/` holds the six partner scripts. `da0bcc-7` and `sm7iun-1` contain `????????` where the live script has the partner password. Do not copy these files onto the VPS over `/home/sysop/dxspider-prod/connect/`.
+`connect/` is an archive of the six partner scripts. The upgrade does not read this directory. The scripts that run are the ones already on the VPS at `/home/sysop/dxspider-prod/connect/`. `da0bcc-7` and `sm7iun-1` in this archive contain `????????` where the VPS file has the partner password.
