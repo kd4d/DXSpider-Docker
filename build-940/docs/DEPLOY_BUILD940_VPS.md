@@ -575,11 +575,14 @@ Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
 
 ### 7c. After 940 is up — W3LPL-9 DXSpider password for DXWeb Admin
 
-**After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.
+1. Only after the 940 container is up and §6a shows `admin.pl` answering. The entrypoint sets ttyd and the Unix password from `WEB_PASS`. It does not write the DXSpider password for `W3LPL-9`.
+2. Open http://w3lpl.net:8080. Browser login is the `WEB_PASS` web-console password. That session is `console.pl` inside the container, so cluster commands are local.
+3. Log in as `W3LPL-9` (with the SSID). Bare `W3LPL` hangs.
+4. `set/password W3LPL-9 <the WEB_PASS string>`
+5. Open https://w3lpl.net/ and log in as `W3LPL-9` with that same string. Admin needs privilege 9 or higher and a cluster password. `W3LPL-9` is already privilege 9.
+6. Telnet on 23, 7300, or 7373 refuses `set/password`. Use port 8080.
 
-- Admin requires **password_used** and **priv ≥ 9**.
-- Telnet/`set/password` over the user port is blocked as `remotecmd` (“Not Allowed”). Use a **local** console (ttyd / `console.pl` in-container), or the offline DXUser helper used in the sandbox (`Hamradio/Sandbox/scripts/set-sysop-pass-from-entrypoint.sh` as a reference — adapt for the VPS bind-mounted `local_data`).
-- Then open Admin: callsign **`W3LPL-9`**, password = ttyd/`sysop` web-console password.
+Do not write the real password into this runbook. The string in step 4 is the value you assigned to `WEB_PASS` in `entrypoint.sh` (§1b).
 
 Partner links should reconnect from the **preserved** `connect/` scripts via the retained crontab lines. Confirm `ls /home/sysop/dxspider-prod/connect` still lists those six files.
 
