@@ -8,7 +8,7 @@ Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **
 
 **Before cutover:** (1) on this PC, `docker load` `backups/dxspider-image-build-687.tar` (or `scripts/verify-local-687-image.ps1`) for integrity; (2) on the VPS, run DEPLOY §3a and confirm the stamped pre-940 backup (including `connect/` and the gzipped 687 image) before building 940. No live rollback drill — if upgrade and rollback both fail, debug from those artifacts.
 
-**After 940 is up:** follow DEPLOY §7 / §7a post-start checklist. **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not. See DEPLOY §7c.
+**After 940 is up:** follow DEPLOY §7 / §7a post-start checklist. **Access:** Admin UI `https://w3lpl.net/` as `W3LPL-9`; ttyd `http://w3lpl.net:8080` with HTTP Basic `sysop` + `WEB_PASS` (cached Basic creds can hide the prompt). **After 940 is up (not before):** `set/password W3LPL-9` to the same `WEB_PASS` string so Admin login works (priv 9 alone isn’t enough). Partner SSID strings in `connect/` are not the Admin login. See DEPLOY §7c. Admin left-menu **Registration** showing `registration_unavailable` is expected (`$reg_enable` off by default; see DEPLOY §7d) — not a cutover defect; do not enable for cutover. Seed host `filter/` / `msg/` / `scripts/` from the stamped cutover backup before recreate; keep `scripts/startup` LF-only.
 
 **Rollback to 687:** DEPLOY §9 (stop 940, restore recipe from `*.687.bak` or `$BACKUP`, optional config/state restore, `docker load` + `up --no-build`, post-rollback checks). Authoritative backup path from 2026-12-05: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z`.
 

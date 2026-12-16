@@ -154,10 +154,12 @@ Sandbox reference (re-checked §0a, HTTPS re-checked 2026-12-06): `C:\Users\mbde
 WEB_PASS='????????'
 ```
 
-Before any image build or upload, replace `????????` with the web-console password. That one assignment is the only password in the file. The script then uses it in both places:
+Before any image build or upload, replace `????????` with the web-console password. That one assignment is the only password in the file. Do not commit the real value. The script then uses it in both places:
 
-- ttyd on port 8080 (`sysop:${WEB_PASS}`)
+- ttyd on port 8080 — **HTTP Basic Auth** as `sysop` / `WEB_PASS` (`ttyd -c sysop:${WEB_PASS}`). This is a browser Basic dialog, not an HTML login form. Cached Basic credentials can make the site look “open.”
 - the container Unix password for `sysop` (`chpasswd`), which the DXWeb Admin Linux terminal uses over loopback ssh
+
+The same string must also become the DXSpider password for callsign **`W3LPL-9`** after 940 is up (§7c). The entrypoint does **not** set that cluster password; Admin UI login needs it.
 
 Files that ship with this placeholder:
 
@@ -170,7 +172,7 @@ Files that ship with this placeholder:
 
 The build 687 Dockerfiles (`production-vps/Dockerfile` and `Dockerfile.live-build687`, and `DXSpider\docker\Dockerfile` / `Dockerfile.live-build687`) bake `sysop:????????` into an image recipe. Those files are not used for the 940 build. Leave them as placeholders unless you are rebuilding build 687.
 
-After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7c). That cluster password is not stored in `entrypoint.sh`.
+After 940 is up, set the DXSpider password for `W3LPL-9` to this same value in the **same cutover pass** as the first Admin login (§7c). That cluster password is not stored in `entrypoint.sh`.
 
 ---
 
@@ -348,17 +350,20 @@ If the hPanel firewall was **never created / is not enabled**, do not invent an 
 
 Caddy is a host service. It is not a process in the `dxspider` container, and it is not `dxweb-admin.service`.
 
+**sudo:** `sysop` on this VPS does not have passwordless sudo. `apt-get install caddy`, writing `/etc/caddy/Caddyfile`, and `systemctl enable/restart caddy` need a root shell or an interactive sudo password. Plan for the operator to run those host steps as root if agent SSH as `sysop` cannot elevate.
+
 Confirm nothing is already listening on 80 or 443, then install Caddy and enable it:
 
 ```bash
 ss -ltn | egrep ':80 |:443 ' || echo "80 and 443 are free"
 sudo apt-get update && sudo apt-get install -y caddy
+sudo systemctl enable --now caddy
 ```
 
-On this PC, edit `DXSpider\docker\Caddyfile` and replace `replace-me@example.com` with a real contact email. That address is what Let’s Encrypt stores for expiry notices. Do not commit the filled-in file if you do not want that address in git. Copy the file to the VPS as `/etc/caddy/Caddyfile`, replacing the package’s stock `:80` file-server block:
+**ACME email:** On this PC, edit `DXSpider\docker\Caddyfile` (or the copy under `build-940/`) and replace `replace-me@example.com` with a real contact email in the global block (`email …`). That address is what Let’s Encrypt stores for expiry notices. Do **not** commit the filled-in email if you want it kept out of git. Upload the file to `/home/sysop/dxspider-prod/Caddyfile`, then install it (needs sudo):
 
 ```bash
-sudo systemctl enable --now caddy
+sudo cp /home/sysop/dxspider-prod/Caddyfile /etc/caddy/Caddyfile
 sudo systemctl restart caddy
 ```
 
@@ -434,6 +439,14 @@ set/var @main::localhost_names
 
 Leave every other line. On this node the removal has nothing to delete. The backup keeps the unmodified export.
 
+**Order before recreate:** while 687 is still running (or from the stamped cutover `$BACKUP`), seed host bind-mount trees **before** `docker compose down` / build:
+
+1. `cp -a $BACKUP/filter` and `msg` into `/home/sysop/dxspider-prod/`
+2. `cp -a $BACKUP/scripts` into `/home/sysop/dxspider-prod/` (preserves `n3gb` and stock templates)
+3. Then install packaged `scripts/startup` onto that host tree (next)
+
+Do not wait until after the 940 container exists to create `filter/`, `msg/`, and `scripts/` on the host — compose will mount empty dirs if they are missing.
+
 Then install the packaged node startup script from this repository. DXSpider runs `/spider/scripts/startup` automatically after cluster init and before connections (every `cluster.pl` start). The bind mount makes the host file that path.
 
 ```bash
@@ -442,6 +455,8 @@ Then install the packaged node startup script from this repository. DXSpider run
 cp /path/to/DXSpider-Docker/build-940/scripts/startup /home/sysop/dxspider-prod/scripts/startup
 chown sysop:sysop /home/sysop/dxspider-prod/scripts/startup
 ```
+
+**LF only:** `scripts/startup` must use Unix newlines (LF). A Windows CRLF copy makes DXSpider store values with a trailing CR (debug shows `'5%0D'`). The repository locks this with `.gitattributes` (`build-940/scripts/startup text eol=lf`). After any scp/edit from Windows, confirm no CR: `python3 -c "print(open('scripts/startup','rb').read().count(bytes([13])))"` should print `0`.
 
 Packaged contents (`build-940/scripts/startup`):
 
@@ -565,11 +580,12 @@ Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net
 - [ ] **`bad*` present** — `local_data/bad*` (or image seed); **no** `W3LPL` in `badspotter`  
 - [ ] **`scripts/startup`** — host file present; `docker exec dxspider test -f /spider/scripts/startup`; four packaged `set/var` lines auto-ran at cluster start  
 - [ ] **Partner links** — `sk0mmr` / `sk1mmr` / `k1ttt` / `da0bcc-7` / `w1nr` / `sm7iun-1` reconnect  
-- [ ] **ttyd** — web console on 8080 still works with the existing sysop password  
+- [ ] **ttyd** — `http://w3lpl.net:8080` returns 401 without credentials; HTTP Basic `sysop` + `WEB_PASS` works (private window if prompt missing)  
 - [ ] **DXWeb Admin UI** — inside the container, `http://127.0.0.1:7381/` returns 200. In a browser, `https://w3lpl.net/` returns 200 and the console connects  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] **Admin login** — browser: callsign `W3LPL-9`, password = ttyd web-console password  
 - [ ] **Admin Linux terminal** — SSH to `localhost` as Unix `sysop` with the same web-console password (loopback sshd)  
+- [ ] **Admin Registration** — left-menu Registration may show `ERROR: registration_unavailable` with stock defaults; **expected** (see §7d). Do not enable `$reg_enable` for cutover  
 - [ ] **usdb** — `usdb.v1` present; `usdb.db` may appear under 940 (expected)  
 - [ ] **Restart policy** — `unless-stopped`; `docker.service` enabled  
 
@@ -608,14 +624,26 @@ curl -fsS -o /dev/null -w 'https=%{http_code}\n' https://w3lpl.net/
 
 Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
 
-### 7c. After 940 is up — W3LPL-9 DXSpider password for DXWeb Admin
+### 7c. After 940 is up — access map and W3LPL-9 DXSpider password
 
-1. Only after the 940 container is up and §6a shows `admin.pl` answering. The entrypoint sets ttyd and the Unix password from `WEB_PASS`. It does not write the DXSpider password for `W3LPL-9`.
-2. Open http://w3lpl.net:8080. Browser login is the `WEB_PASS` web-console password. That session is `console.pl` inside the container, so cluster commands are local.
-3. Log in as `W3LPL-9` (with the SSID). Bare `W3LPL` hangs.
+**How to connect (do not confuse these):**
+
+| Surface | URL / port | Auth |
+|---|---|---|
+| DXWeb Admin (dashboard) | `https://w3lpl.net/` | Callsign **`W3LPL-9`**, password = **`WEB_PASS`** (cluster password from step 4 below) |
+| ttyd web console | `http://w3lpl.net:8080` | Browser **HTTP Basic**: user **`sysop`**, password = **`WEB_PASS`**. After Basic succeeds, `console.pl` is already **`W3LPL-9`** (no second HTML form). If the browser shows no prompt, try a private window — Basic credentials are often cached. |
+| Telnet | `w3lpl.net` **23 / 7300 / 7373** | Callsign login as usual |
+
+Partner **SSID / connect-script** identity (for example the callsign string in `connect/k1ttt`) is **not** the Admin UI login. Changing a partner SSID is editing `connect/` + disc/reconnect. Admin login is always **`W3LPL-9`** + the cluster password set below.
+
+**Set the cluster password (same cutover pass as first Admin login):**
+
+1. Only after the 940 container is up and §6a shows `admin.pl` answering. The entrypoint sets ttyd Basic Auth and the Unix password from `WEB_PASS`. It does **not** write the DXSpider password for `W3LPL-9`.
+2. Open `http://w3lpl.net:8080`. Complete HTTP Basic as `sysop` / `WEB_PASS`. That session is `console.pl` as `W3LPL-9` inside the container, so cluster commands are local.
+3. Do **not** type bare `W3LPL` on telnet/console for this node’s own call — use **`W3LPL-9`** (SSID). Bare `W3LPL` hangs.
 4. `set/password W3LPL-9 <the WEB_PASS string>`
-5. Open https://w3lpl.net/ and log in as `W3LPL-9` with that same string. Admin needs privilege 9 or higher and a cluster password. `W3LPL-9` is already privilege 9.
-6. Telnet on 23, 7300, or 7373 refuses `set/password`. Use port 8080.
+5. Open `https://w3lpl.net/` and log in as `W3LPL-9` with that same string. Admin needs privilege 9 or higher and a cluster password. `W3LPL-9` is already privilege 9.
+6. Telnet on 23, 7300, or 7373 refuses `set/password`. Use the ttyd console on 8080 (or a local `console.pl` session).
 
 Do not write the real password into this runbook. The string in step 4 is the value you assigned to `WEB_PASS` in `entrypoint.sh` (§1b).
 
@@ -632,6 +660,18 @@ load/baddx
 load/badwords
 load/badip
 ```
+
+### 7d. Admin Registration menu shows `registration_unavailable` (expected)
+
+After Admin login, the left-menu **Registration** page may show **`ERROR: registration_unavailable`**. That is **normal** on a stock 940 cutover. It is not a Caddy, ttyd, password, or firewall fault.
+
+Build 940 ships the Admin Registration UI, but the DXReg subsystem stays off until `$main::reg_enable` is turned on. Packaged defaults leave it off (`$reg_enable = 0` in `DXVars.pm.issue`; production `/spider/local/DXVars.pm` does not enable it; packaged `scripts/startup` does not set it). Admin handlers require `$main::reg_enable && DXReg::ready()`; both are false, so the UI returns `registration_unavailable`.
+
+This is **not** the same gate as classic `$main::reqreg` (cluster default `0` = registration not required for logins). The Admin error means the **new Registration subsystem is off**. Classic `reqreg` alone does not open the Admin Registration panel.
+
+**Do not enable Registration as part of the 940 cutover.** Leave `$reg_enable` off unless you later decide you want the DXReg workflow.
+
+> **Footnote — enable later only if you choose:** Durable enable is `$reg_enable = 1` in `/spider/local/DXVars.pm` (loaded before `DXReg::init`), then a cluster restart so `DXReg::init` runs. Putting `set/var $main::reg_enable = 1` only in `scripts/startup` is too late: `DXReg::init` runs **before** that script. When registration is enabled, `DXReg::init` **forces** `$reqreg = 1` and `$passwdreq = 0`. While disabled, DXReg does not change traditional `reqreg` / `passwdreq`. Optional email/Telegram knobs in `DXVars.pm.issue` stay off unless you configure them separately.
 
 ---
 
@@ -829,10 +869,11 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§7a post-start checklist** (build 940, ports, connect×6, bad*, partners, ttyd, Admin UI)  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] Confirm DXWeb Admin login as `W3LPL-9` with that password; Linux terminal as Unix `sysop`  
+- [ ] Admin Registration `registration_unavailable` is expected with `$reg_enable` off (§7d) — not a cutover defect; do not enable for cutover  
 - [ ] Optional reboot test (§8)  
 - [ ] Keep VPS `$BACKUP` until satisfied — **no** live rollback drill; use **§9** (full procedure) only if abandoning 940  
 
-Detail for the password step: see **§7c**. Rollback detail: **§9a–§9g**.
+Detail for the password step: see **§7c**. Registration UI error: **§7d**. Rollback detail: **§9a–§9g**.
 
 ---
 
