@@ -4,7 +4,9 @@ Recipe for the VPS cutover from build 687 to build 940. It has not been applied.
 
 `Dockerfile.940-deploy` builds Debian 13 (trixie), pins `git://scm.dxcluster.org/spider` at `83bb14958536748a81ba22bb205536ab761250d1`, and seeds official bad lists into `/spider/initial_data`. It copies `entrypoint.sh`.
 
-`docker-compose.940.yml` keeps every live host port and adds `127.0.0.1:17381:17381` for the DXWeb Admin relay. It does not publish 7381. Bind mounts keep production `local/`, `local_data/`, `connect/`, and `local_cmd/`, and add `filter/` and `msg/`. IPv6 uses the same subnets as the live compose (`172.28.0.0/16`, `fd00:172:28::/64`). Restart policy is `unless-stopped`.
+`docker-compose.940.yml` keeps every live host port and adds `127.0.0.1:17381:17381` for the DXWeb Admin relay. It does not publish 7381. Bind mounts keep production `local/`, `local_data/`, `connect/`, and `local_cmd/`, and add `filter/`, `msg/`, and `scripts/`. IPv6 uses the same subnets as the live compose (`172.28.0.0/16`, `fd00:172:28::/64`). Restart policy is `unless-stopped`.
+
+`scripts/startup` is the packaged node startup script. After the cutover seeds host `scripts/` from the container backup, install this file as `/home/sysop/dxspider-prod/scripts/startup` (bind-mounted to `/spider/scripts/startup`). DXSpider runs it automatically at every cluster start. See `docs/DEPLOY_BUILD940_VPS.md` §4.
 
 `entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, DXWeb Admin on `127.0.0.1:7381` after port 27754 is up, and the relay on `17381`. `WEB_PASS` is `????????`. Replace that placeholder before building, as described in `docs/DEPLOY_BUILD940_VPS.md` §1b. The same placeholder is in the sandbox entrypoints and in the build 687 Dockerfiles. Do not commit the real password.
 
