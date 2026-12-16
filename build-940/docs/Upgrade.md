@@ -2,7 +2,7 @@
 
 The live VPS does not publish port 7381. The build 940 container keeps every production port and adds only `127.0.0.1:17381` for the Admin relay. Public Admin is host Caddy on 443. That cutover has not been run.
 
-Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh` and `replace-me@example.com` in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change, including Caddy and the hPanel ports. §6a checks `admin.pl` and `https://w3lpl.net/`. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
+Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh` and `replace-me@example.com` in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change, including Caddy and the path / Linux firewall check for 80/443 (hPanel only if enabled). §6a checks `admin.pl` and `https://w3lpl.net/`. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
 
 Checked against the running systems, not the draft notes in this repository.
 
@@ -43,7 +43,7 @@ The upgrade container keeps every production publish. It does not publish 7381. 
 
 `production-vps/` matches the live port map and does not publish 7381 or 17381. `build-940/docker-compose.940.yml` adds the localhost relay. Do not add 7381 to `production-vps/`.
 
-Host Caddy listens on 80 and 443 and proxies `https://w3lpl.net/` to `127.0.0.1:17381`. The hPanel firewall must allow TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. It must not allow 7380, 7381, or 17381. The steps are in `DEPLOY_BUILD940_VPS.md` §3b and §6a.
+Host Caddy listens on 80 and 443 and proxies `https://w3lpl.net/` to `127.0.0.1:17381`. §3b’s path / Linux firewall check covers 80 and 443 (listeners, host nft/iptables, refuse vs timeout). Touch the Hostinger hPanel firewall only if that panel firewall is enabled. Do not publish 7380, 7381, or 17381 to the internet. The steps are in `DEPLOY_BUILD940_VPS.md` §3b and §6a.
 
 Do not drop 23, 7373, or 3607. The DXWeb server on port 7380 is not published.
 
