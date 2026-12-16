@@ -192,7 +192,7 @@ Collected over SSH as root on this date, saved to `host/root-and-firewall.txt`:
 
 **No-IP credentials:** On the VPS, `/etc/default/noip-duc` contains the account name and password for the dynamic DNS client (`w3lpl.net`, `dxc.w3lpl.net`). The checked local copy is `DXSpider\Archive\noip-duc.env.txt` on the operator PC, and `NOIP_USERNAME` and `NOIP_PASSWORD` are set there in plain text. That file is not in this repository and is not inside `backups/dxspider-preupgrade-20261202.tar.gz`. The `noip-duc` service is running.
 
-**Still outside the VM:** the Hostinger control-panel firewall for 22, 23, 7300, 7373, 3607, 8001, and 8080 is not visible over SSH. Check it in hPanel.
+**Still outside the VM:** if a Hostinger hPanel firewall is **enabled**, its rules are not visible over SSH — check that panel. If no hPanel firewall was created, skip that UI and use the §3b path / Linux checks in `DEPLOY_BUILD940_VPS.md` (listeners, live nft/iptables, on-box refuse vs external timeout).
 
 ## 11. Changes made during collection
 

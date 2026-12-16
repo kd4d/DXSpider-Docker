@@ -181,7 +181,7 @@ After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7
    `ssh -i Archive\Hostinger sysop@147.79.74.113`
 3. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
 4. Announce a short outage (stop → build → up). Build needs several minutes and network to scm + dxspider.dxcluster.net.
-5. **§3b.** On cutover day, take a new VPS backup, then make the host changes listed there. In the Hostinger hPanel firewall, allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Do not edit `/etc/nftables.conf` for this upgrade.
+5. **§3b.** On cutover day, take a new VPS backup, then make the host changes listed there. Run the §3b **path / Linux firewall check** for TCP **80** and **443** (listeners, host nft/iptables, on-box curl refuse vs external timeout, compare other open ports). Do not edit `/etc/nftables.conf` for this upgrade. Touch the Hostinger hPanel firewall **only if that panel firewall is enabled**.
 6. **Verify the local 687 image tarball loads** (integrity only — do not run it as production). From the project root:
 
 ```powershell
@@ -268,7 +268,7 @@ Keep `$BACKUP` until 940 is confirmed. Rollback uses this VPS tree + `docker loa
 
 ## 3b. Cutover-day backup, passwords, and host changes
 
-Do this list before `docker compose down`. Opening TCP 80 and 443 in the Hostinger hPanel firewall is one item. The rest are required too.
+Do this list before `docker compose down`. The path / Linux firewall check for TCP 80 and 443 is one item. The rest are required too.
 
 ### Passwords
 
@@ -289,7 +289,7 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 | `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. The new lines are the §1a example (bad lists, CTY.DAT, USDB). Change those times, and change the intervals if you want a different cadence. This file is on the host and is bind-mounted. |
 | `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
 | `/home/sysop/dxspider-prod/scripts/` | **New host directory.** Same export as `filter/` and `msg/`. This is the live `/spider/scripts` tree (stock templates and per-user scripts such as `n3gb`). The 940 container bind-mounts this directory. Do not replace the whole tree from the git image. After seeding from the backup, add packaged `build-940/scripts/startup` (§4). |
-| Hostinger hPanel firewall | Allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Full list below. |
+| Path / Linux firewall check (80 / 443) | Read-only checks below. Confirm how 80 and 443 behave on the host and from outside. Fix host filters only if those checks show a Linux-side block. Use hPanel only if that firewall is enabled. |
 | `/etc/caddy/Caddyfile` and the `caddy` service | **New host service.** Install Debian Caddy, replace the stock site block with `docker/Caddyfile` after putting a real email in it, and enable the service. Caddy is not inside the container. |
 | `docker.service` | Already enabled. Confirm it stays `enabled` after the new container is up (§6). Restart policy stays `unless-stopped`. |
 
@@ -300,13 +300,11 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 - Host `sshd`, the `sysop` account, and `noip-duc`. Loopback `sshd` for the Admin Linux terminal is inside the container, started by `entrypoint.sh`.
 - No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container. Caddy is the host service that faces the internet.
 
-### Hostinger hPanel firewall
+### Path / Linux firewall check (80 / 443)
 
-hPanel is Hostinger’s website control panel for this VPS (`srv1849451`, `147.79.74.113`). Its firewall sits in front of the virtual machine. SSH cannot see those rules. `/etc/nftables.conf` on the machine only drops listed abusive sources. Opening a port means allowing it in hPanel.
+Before installing Caddy, verify whether TCP **80** and **443** are free on the host and reachable from outside. Do not treat “port closed” as a Hostinger hPanel problem by default. Separate **nothing listening** from a **path or host filter**.
 
-`w3lpl.net` must resolve to this VPS before Caddy asks Let’s Encrypt for a certificate. If the name also has an IPv6 address, allow 80 and 443 to that address as well. A closed IPv6 path with a published AAAA record makes issuance fail.
-
-TCP ports that must be allowed:
+Ports Caddy and the cluster need once cutover is done:
 
 | Port | Purpose |
 |---|---|
@@ -320,7 +318,7 @@ TCP ports that must be allowed:
 | 80 | Let’s Encrypt issuance and renewal, and the redirect to HTTPS |
 | 443 | Public DXWeb Admin. Caddy terminates TLS and proxies to `127.0.0.1:17381` |
 
-Do not allow these:
+Do not publish or open these to the internet:
 
 | Port | Why it stays closed |
 |---|---|
@@ -328,7 +326,23 @@ Do not allow these:
 | 7381 | Admin’s own HTTP listener. It stays on container loopback |
 | 17381 | Relay from Caddy to Admin. Docker publishes it on `127.0.0.1` only |
 
-Leave 80 and 443 allowed after cutover. Renewal uses port 80.
+**Read-only checks (as `sysop`; use `sudo` only for the live ruleset dump):**
+
+1. **Listeners.** `ss -tlnp` (or `ss -ltn`). Before Caddy is installed there should be **no** listener on `:80` or `:443`. Existing cluster ports (22, 23, 7300, 7373, 3607, 8001, 8080) should still be listening.
+2. **Host firewall.** Dump the live rules if you can: `sudo nft list ruleset` and/or `sudo iptables -L -n` (and `iptables -t nat -L -n` if Docker is in play). Also read `/etc/nftables.conf`. On this VPS that file is only the `host_block` table (policy accept plus listed abusive-source drops). There is no `ufw` and no `firewalld`. Do not edit `/etc/nftables.conf` for this upgrade unless a check shows a host-side block of 80/443 and you have approved that change.
+3. **On-box curl.** From the VPS: `curl -v --connect-timeout 5 http://127.0.0.1:80/` and the same against the public IPv4 (and `:443` with `curl -vk` for HTTPS). **Connection refused** in ~0 ms means the kernel sent RST — **nothing is listening**. That is expected before Caddy. A hang or timeout on loopback would point at a local filter, not “no listener.”
+4. **External probe.** From a machine off the VPS (for example the operator Windows PC), open TCP 80 and 443 to `147.79.74.113`, and compare with a known-open port such as 22 or 8080.
+   - **Fast refuse** with no listener on the host → path is open; only Caddy is missing.
+   - **Timeout / filtered** while 22 or 8080 opens quickly → something on the path (provider edge, network ACL, or a live host filter) is dropping SYN for 80/443. That is not explained by “nothing listening” alone.
+5. **IPv6.** If `w3lpl.net` has an AAAA, repeat the external check on that address. A closed IPv6 path with a published AAAA makes Let’s Encrypt issuance fail.
+
+`w3lpl.net` must resolve to this VPS before Caddy asks Let’s Encrypt for a certificate. Leave 80 and 443 usable after cutover. Renewal uses port 80.
+
+#### Hostinger hPanel firewall (only if enabled)
+
+hPanel is Hostinger’s website control panel for this VPS (`srv1849451`, `147.79.74.113`). If a **firewall is enabled** there, it sits in front of the VM and SSH cannot see those rules. In that case, allow TCP **80** and **443** (and the same for any published AAAA), leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed, and do **not** allow **7380**, **7381**, or **17381**.
+
+If the hPanel firewall was **never created / is not enabled**, do not invent an hPanel allow step. Rely on the Linux and external checks above. If those checks show an external timeout on 80/443 while other ports work, investigate Hostinger network / edge filtering (or the live host ruleset) — not a missing hPanel allow list that does not exist.
 
 ### Caddy on the VPS host
 
@@ -350,7 +364,7 @@ sudo systemctl restart caddy
 
 The site block proxies `w3lpl.net` to `127.0.0.1:17381` and sends `X-Real-IP`. Caddy sets `X-Forwarded-Proto`. Admin accepts that header only when the TCP peer is `127.0.0.1`, which is why the container relay exists and why `DXWEB_SCHEME` stays `http`. Setting `DXWEB_SCHEME=https` makes `admin.pl` speak TLS itself and exit unless `DXWEB_TLS_CERT` and `DXWEB_TLS_KEY` are set. Do not set that. Caddy is the only TLS endpoint.
 
-Caddy can obtain the certificate as soon as hPanel allows port 80 and `w3lpl.net` points here. Until `admin.pl` and the relay are up, `https://w3lpl.net/` returns a gateway error. That is expected. Recheck it in §6a.
+Caddy can obtain the certificate as soon as port 80 is reachable from the internet (see the path / Linux check above) and `w3lpl.net` points here. Until `admin.pl` and the relay are up, `https://w3lpl.net/` returns a gateway error. That is expected. Recheck it in §6a.
 
 ---
 
@@ -802,7 +816,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§1b / §3b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password before upload. The real password is not committed.
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
 - [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
-- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/` + `scripts/` (including packaged `scripts/startup`), and host Caddy are in place. hPanel allows TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. hPanel does not allow 7380, 7381, or 17381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
+- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/` + `scripts/` (including packaged `scripts/startup`), and host Caddy are in place. Path / Linux firewall check for 80/443 done (listeners, nft/iptables, on-box refuse vs external timeout, compare other open ports). hPanel firewall touched only if that panel firewall is enabled. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
 - [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, merged `crontab`, and packaged `scripts/startup` — **not** `connect/` / `local/` / `local_data/` or a blind full `scripts/` tree  
 
 - [ ] Confirm VPS `connect/` and `local/` unchanged after upload. The upgrade did not read `production-vps/connect/` from git  
