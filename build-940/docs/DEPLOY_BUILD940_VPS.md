@@ -76,7 +76,7 @@ Re-inspected the running Debian 13 container on this computer before relying on 
 | **`local_data/`** | **Keep.** Users DB, usdb, motd, spots, logs, existing local files. | Official **`bad*`** lists (seed from image `initial_data` and/or the example download). The example crontab can also refresh CTY.DAT and USDB. |
 | **`local_cmd/crontab`** | **Keep** every existing `connect …` line (same schedule as 687). | Example bad-list, CTY.DAT, and USDB jobs (§1a). Change the times. Intervals in the example can be changed. |
 | **`filter/`**, **`msg/`** | **Keep** (export from container before recreate; then bind-mount). | Compose now mounts them so rebuilds do not lose them. |
-| **`scripts/`** | **Keep** (export from the container before recreate, then bind-mount). This is `/spider/scripts/startup` and any per-user scripts such as `n3gb`. | Compose mounts the host copy. A fresh 940 image has no `scripts/startup`. |
+| **`scripts/`** | **Keep** (export from the container before recreate, then bind-mount). This is `/spider/scripts/` and any per-user scripts such as `n3gb`. | Compose mounts the host copy. After seeding from the backup, install packaged `build-940/scripts/startup` onto the host as `scripts/startup` (§4). DXSpider runs that file at every cluster start. |
 | Image / entrypoint / compose | — | New Dockerfile (940 + openssh + bad\* seed), entrypoint (ttyd + loopback Admin + relay + loopback sshd), compose (`127.0.0.1:17381` only, filter/msg mounts). Host Caddy is separate (§3b). |
 
 **Rule:** upgrade = new **code image** plus the §1a example crontab (bad lists, CTY.DAT, USDB). Production **configuration and `connect/` stay**. Change the example times.
@@ -288,14 +288,14 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 | `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, DXWeb Admin on `127.0.0.1:7381`, and the relay on `17381`. |
 | `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. The new lines are the §1a example (bad lists, CTY.DAT, USDB). Change those times, and change the intervals if you want a different cadence. This file is on the host and is bind-mounted. |
 | `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
-| `/home/sysop/dxspider-prod/scripts/` | **New host directory.** Same export as `filter/` and `msg/`. This is the live `/spider/scripts` tree, including `startup` when that file exists and per-user scripts such as `n3gb`. The 940 container bind-mounts this directory. Do not replace it from the git image. |
+| `/home/sysop/dxspider-prod/scripts/` | **New host directory.** Same export as `filter/` and `msg/`. This is the live `/spider/scripts` tree (stock templates and per-user scripts such as `n3gb`). The 940 container bind-mounts this directory. Do not replace the whole tree from the git image. After seeding from the backup, add packaged `build-940/scripts/startup` (§4). |
 | Hostinger hPanel firewall | Allow TCP **80** and **443**. Leave 22, 23, 7300, 7373, 3607, 8001, and 8080 allowed. Do not allow **7380**, **7381**, or **17381**. Full list below. |
 | `/etc/caddy/Caddyfile` and the `caddy` service | **New host service.** Install Debian Caddy, replace the stock site block with `docker/Caddyfile` after putting a real email in it, and enable the service. Caddy is not inside the container. |
 | `docker.service` | Already enabled. Confirm it stays `enabled` after the new container is up (§6). Restart policy stays `unless-stopped`. |
 
 ### What you do not change on the host
 
-- `connect/`, `local/`, and `local_data/` stay as they are on the VPS. The upgrade does not read `production-vps/connect/` from git, and it does not upload `spider/connect/` from this PC. `scripts/` is added by copying it out of the running container, not by uploading a git copy. `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
+- `connect/`, `local/`, and `local_data/` stay as they are on the VPS. The upgrade does not read `production-vps/connect/` from git, and it does not upload `spider/connect/` from this PC. `scripts/` is seeded by copying it out of the running container; then install packaged `build-940/scripts/startup` onto that host tree (§4). `Listeners.pm` does not gain a 7381 listener. DXWeb Admin is a separate process.
 - `/etc/nftables.conf` — the `host_block` table drops listed sources. It is not the allow list for these ports. This host has no `ufw` and no `firewalld`.
 - Host `sshd`, the `sysop` account, and `noip-duc`. Loopback `sshd` for the Admin Linux terminal is inside the container, started by `entrypoint.sh`.
 - No host systemd unit for DXWeb Admin. Do not install `dxweb-admin.service` on the VPS. §6a starts `admin.pl` in the container. Caddy is the host service that faces the internet.
@@ -374,7 +374,7 @@ scp -i $key .\spider\local_cmd\crontab ${dst}/local_cmd/crontab
 scp -i $key .\docker\Caddyfile ${dst}/Caddyfile
 ```
 
-**Do not upload / overwrite on the VPS:** `connect/`, `local/`, `local_data/`, or `scripts/` (except what cron later writes for `bad*`). Those directories are the live production node. `scripts/` is copied out of the running container during the backup, then bind-mounted.
+**Do not upload / overwrite on the VPS:** `connect/`, `local/`, `local_data/`, or the whole `scripts/` tree (except what cron later writes for `bad*`). Those directories are the live production node. `scripts/` is copied out of the running container during the backup, then bind-mounted. The one intentional scripts addition from this package is `scripts/startup` (§4).
 
 **Entrypoint today (687):** there is **no** `entrypoint.sh` on the VPS host project dir — it is baked into the image as `/entrypoint.sh` (`USER sysop`). The 940 deploy **adds** a host `entrypoint.sh` so `Dockerfile.940-deploy` can `COPY` it (ttyd + DXWeb Admin + loopback sshd; image runs as root then drops to sysop).
 
@@ -398,7 +398,7 @@ chown -R sysop:sysop filter msg
 
 Or copy from the Windows capture (`spider\filter`, `spider\msg`) if you trust that snapshot more than the live export.
 
-Seed `scripts` the same way. This directory is the live node startup tree. Do not replace it with the copy from the 940 image.
+Seed `scripts` the same way. This directory is the live node scripts tree. Do not replace the whole tree with a blind copy from the 940 image.
 
 ```bash
 cd /home/sysop/dxspider-prod
@@ -418,7 +418,27 @@ set/var $main::localhost_alias_ipv6
 set/var @main::localhost_names
 ```
 
-Leave every other line. Do not create an empty `startup` file when the live node has none. On this node the removal has nothing to delete. The backup keeps the unmodified export.
+Leave every other line. On this node the removal has nothing to delete. The backup keeps the unmodified export.
+
+Then install the packaged node startup script from this repository. DXSpider runs `/spider/scripts/startup` automatically after cluster init and before connections (every `cluster.pl` start). The bind mount makes the host file that path.
+
+```bash
+# From the operator PC (or copy build-940/scripts/startup onto the VPS another way):
+# Install into the host scripts tree that compose mounts as /spider/scripts
+cp /path/to/DXSpider-Docker/build-940/scripts/startup /home/sysop/dxspider-prod/scripts/startup
+chown sysop:sysop /home/sysop/dxspider-prod/scripts/startup
+```
+
+Packaged contents (`build-940/scripts/startup`):
+
+```text
+set/var $DXUser::maxconnlist = 5
+set/var $main::tmlinterval = 30
+set/var $main::tmladd = 15
+set/var $main::tmlmaxdelay = 120
+```
+
+If a pre-existing `scripts/startup` already has other keepable lines after the cleanup above, append these four `set/var` lines instead of overwriting the whole file. On this node there is no prior `startup`, so installing the packaged file as-is is correct. Do not put these lines in `local_cmd/crontab`, MotD, or `entrypoint.sh`.
 
 Install the new compose/Dockerfile as the active names **after** stop (next section), or switch now:
 
@@ -529,6 +549,7 @@ Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net
 - [ ] **Ports** — container listeners 7300, 8001, 8080, and **127.0.0.1:7381**; host publishes 23 / 7300 / 7373 / 3607 / 8001 / 8080 and **127.0.0.1:17381**. Host 80 and 443 belong to Caddy. Host 7381 is closed  
 - [ ] **`connect/` preserved** — all six peer scripts still present; crontab still has the production `connect …` lines  
 - [ ] **`bad*` present** — `local_data/bad*` (or image seed); **no** `W3LPL` in `badspotter`  
+- [ ] **`scripts/startup`** — host file present; `docker exec dxspider test -f /spider/scripts/startup`; four packaged `set/var` lines auto-ran at cluster start  
 - [ ] **Partner links** — `sk0mmr` / `sk1mmr` / `k1ttt` / `da0bcc-7` / `w1nr` / `sm7iun-1` reconnect  
 - [ ] **ttyd** — web console on 8080 still works with the existing sysop password  
 - [ ] **DXWeb Admin UI** — inside the container, `http://127.0.0.1:7381/` returns 200. In a browser, `https://w3lpl.net/` returns 200 and the console connects  
@@ -781,10 +802,11 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§1b / §3b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password before upload. The real password is not committed.
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
 - [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
-- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/` + `scripts/`, and host Caddy are in place. hPanel allows TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. hPanel does not allow 7380, 7381, or 17381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
-- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, and merged `crontab` — **not** `connect/` / `local/` / `local_data/`  
+- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/` + `scripts/` (including packaged `scripts/startup`), and host Caddy are in place. hPanel allows TCP 22, 23, 7300, 7373, 3607, 8001, 8080, 80, and 443. hPanel does not allow 7380, 7381, or 17381. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
+- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, merged `crontab`, and packaged `scripts/startup` — **not** `connect/` / `local/` / `local_data/` or a blind full `scripts/` tree  
+
 - [ ] Confirm VPS `connect/` and `local/` unchanged after upload. The upgrade did not read `production-vps/connect/` from git  
-- [ ] Populate host `filter/`, `msg/`, and `scripts/` from the cutover-day VPS backup (preserve existing). If `scripts/startup` exists, remove the four `set/var` lines named in §4 and leave the rest.
+- [ ] Populate host `filter/`, `msg/`, and `scripts/` from the cutover-day VPS backup (preserve existing). If `scripts/startup` exists, remove the four `set/var` lines named in §4 and leave the rest. Then install packaged `build-940/scripts/startup` (or append its four `set/var` lines). Confirm host `scripts/startup` is present before `up -d` so `/spider/scripts/startup` auto-runs at every cluster start.
 - [ ] `docker compose down`; clear `cluster.lck`  
 - [ ] Activate 940 Dockerfile/compose names  
 - [ ] `docker compose build --pull --no-cache` && `up -d`  

@@ -1,0 +1,4 @@
+set/var $DXUser::maxconnlist = 5
+set/var $main::tmlinterval = 30
+set/var $main::tmladd = 15
+set/var $main::tmlmaxdelay = 120
