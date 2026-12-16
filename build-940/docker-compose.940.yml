@@ -27,6 +27,7 @@ services:
       # Persist filter/msg across image rebuilds (were container-layer only on 687)
       - ./filter:/spider/filter
       - ./msg:/spider/msg
+      - ./scripts:/spider/scripts             # node startup and per-user scripts; export from the 687 container before recreate
       # bad* lists live under local_data/ (and image initial_data seed). They are NEW for 940;
       # connect/ and the rest of the production config above are retained as-is.
     networks:
