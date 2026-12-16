@@ -2,7 +2,7 @@
 
 The live VPS does not publish port 7381. The build 940 container keeps every production port and adds only `127.0.0.1:17381` for the Admin relay. Public Admin is host Caddy on 443. Production cutover to 940 was run; keep DEPLOY current for rollback and ops.
 
-Before a rebuild, replace `WEB_PASS='????????'` in `entrypoint.sh` and the ACME `email` placeholder in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit secrets. ttyd on 8080 uses HTTP Basic (`sysop` + `WEB_PASS`); Admin UI is `https://w3lpl.net/` as `W3LPL-9` with the same string after §7c `set/password`. Partner connect-script SSIDs are separate from Admin login.
+Before a rebuild, replace `WEB_PASS='????????'` in `entrypoint.sh` and the ACME `email` placeholder in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit secrets. ttyd on 8080 uses HTTP Basic (`sysop` + `WEB_PASS`); Admin UI is `https://w3lpl.net/` as `W3LPL-9` with the same string after §7c `set/password`. Partner connect-script SSIDs are separate from Admin login. Admin Registration `registration_unavailable` with `$reg_enable` off is expected (DEPLOY §7d); not a cutover enablement step.
 
 Checked against the running systems, not the draft notes in this repository.
 

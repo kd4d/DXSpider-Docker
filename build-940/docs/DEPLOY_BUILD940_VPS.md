@@ -585,6 +585,7 @@ Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] **Admin login** — browser: callsign `W3LPL-9`, password = ttyd web-console password  
 - [ ] **Admin Linux terminal** — SSH to `localhost` as Unix `sysop` with the same web-console password (loopback sshd)  
+- [ ] **Admin Registration** — left-menu Registration may show `ERROR: registration_unavailable` with stock defaults; **expected** (see §7d). Do not enable `$reg_enable` for cutover  
 - [ ] **usdb** — `usdb.v1` present; `usdb.db` may appear under 940 (expected)  
 - [ ] **Restart policy** — `unless-stopped`; `docker.service` enabled  
 
@@ -659,6 +660,18 @@ load/baddx
 load/badwords
 load/badip
 ```
+
+### 7d. Admin Registration menu shows `registration_unavailable` (expected)
+
+After Admin login, the left-menu **Registration** page may show **`ERROR: registration_unavailable`**. That is **normal** on a stock 940 cutover. It is not a Caddy, ttyd, password, or firewall fault.
+
+Build 940 ships the Admin Registration UI, but the DXReg subsystem stays off until `$main::reg_enable` is turned on. Packaged defaults leave it off (`$reg_enable = 0` in `DXVars.pm.issue`; production `/spider/local/DXVars.pm` does not enable it; packaged `scripts/startup` does not set it). Admin handlers require `$main::reg_enable && DXReg::ready()`; both are false, so the UI returns `registration_unavailable`.
+
+This is **not** the same gate as classic `$main::reqreg` (cluster default `0` = registration not required for logins). The Admin error means the **new Registration subsystem is off**. Classic `reqreg` alone does not open the Admin Registration panel.
+
+**Do not enable Registration as part of the 940 cutover.** Leave `$reg_enable` off unless you later decide you want the DXReg workflow.
+
+> **Footnote — enable later only if you choose:** Durable enable is `$reg_enable = 1` in `/spider/local/DXVars.pm` (loaded before `DXReg::init`), then a cluster restart so `DXReg::init` runs. Putting `set/var $main::reg_enable = 1` only in `scripts/startup` is too late: `DXReg::init` runs **before** that script. When registration is enabled, `DXReg::init` **forces** `$reqreg = 1` and `$passwdreq = 0`. While disabled, DXReg does not change traditional `reqreg` / `passwdreq`. Optional email/Telegram knobs in `DXVars.pm.issue` stay off unless you configure them separately.
 
 ---
 
@@ -856,10 +869,11 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 - [ ] **§7a post-start checklist** (build 940, ports, connect×6, bad*, partners, ttyd, Admin UI)  
 - [ ] **After 940 is up (not before):** set/confirm `W3LPL-9` DXSpider password = web-console password so DXWeb Admin can log in (priv 9 alone isn’t enough). Sandbox already has this; production may not.  
 - [ ] Confirm DXWeb Admin login as `W3LPL-9` with that password; Linux terminal as Unix `sysop`  
+- [ ] Admin Registration `registration_unavailable` is expected with `$reg_enable` off (§7d) — not a cutover defect; do not enable for cutover  
 - [ ] Optional reboot test (§8)  
 - [ ] Keep VPS `$BACKUP` until satisfied — **no** live rollback drill; use **§9** (full procedure) only if abandoning 940  
 
-Detail for the password step: see **§7c**. Rollback detail: **§9a–§9g**.
+Detail for the password step: see **§7c**. Registration UI error: **§7d**. Rollback detail: **§9a–§9g**.
 
 ---
 
