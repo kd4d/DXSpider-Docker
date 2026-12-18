@@ -8,7 +8,7 @@ Recipe for the VPS cutover from build 687 to build 940. It has not been applied.
 
 `scripts/startup` is the packaged node startup script. After the cutover seeds host `scripts/` from the container backup, install this file as `/home/sysop/dxspider-prod/scripts/startup` (bind-mounted to `/spider/scripts/startup`). DXSpider runs it automatically at every cluster start. See `docs/DEPLOY_BUILD940_VPS.md` §4.
 
-`entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, DXWeb Admin on `127.0.0.1:7381` after port 27754 is up, and the relay on `17381`. `WEB_PASS` is `????????`. Replace that placeholder before building, as described in `docs/DEPLOY_BUILD940_VPS.md` §1b. The same placeholder is in the sandbox entrypoints and in the build 687 Dockerfiles. Do not commit the real password.
+`entrypoint.sh` starts loopback `sshd` for the Admin Linux terminal, ttyd on 8080, DXWeb Admin on `127.0.0.1:7381` after port 27754 is up, and the relay on `17381`. `WEB_PASS` comes from host `prod.env` (copy `prod.sample.env`; compose `env_file` — see `docs/DEPLOY_BUILD940_VPS.md` §1b). Do not commit `prod.env`. Compose also rotates container json-file logs (`200k` × 10).
 
 `Caddyfile` is the host site for `https://w3lpl.net/`. Replace `replace-me@example.com` before installing it as `/etc/caddy/Caddyfile`. Caddy runs on the VPS, not in the container. §3b’s path / Linux firewall check covers TCP 80 and 443 (and hPanel only if that panel firewall is enabled). Do not publish 7381. The full port list is in `docs/DEPLOY_BUILD940_VPS.md` §3b.
 

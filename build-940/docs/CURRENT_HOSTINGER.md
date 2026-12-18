@@ -1,6 +1,6 @@
 # DXSpider on Hostinger VPS: current runbook
 
-In this repository `WEB_PASS` and the build 687 ttyd string are the placeholder `????????`. Replace them before a build (DEPLOY §1b). Do not commit the real password.
+In this repository `WEB_PASS` is supplied by host `prod.env` (template `prod.sample.env`; DEPLOY §1b). Do not commit `prod.env` or the real password.
 
 Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **DXSpider V1.57 build 687**, git commit `9b55f03ff870d50a9d3e57090dc7408035a4a2b1` (branch `mojo`, `git describe` = `1.57-687-g9b55f03f`).
 
@@ -12,7 +12,7 @@ Snapshot taken 2026-12-02 (UTC) by read-only SSH as `sysop`. Running version: **
 
 **Rollback to 687:** DEPLOY §9 (stop 940, restore recipe from `*.687.bak` or `$BACKUP`, optional config/state restore, `docker load` + `up --no-build`, post-rollback checks). Authoritative backup path from 2026-12-05: `/home/sysop/backups/dxspider-pre-940-20261205T2000Z`.
 
-Secrets are not in this file. `entrypoint.sh` in this repository has `WEB_PASS='????????'`, not the live web-console password. Replace that placeholder before a build (DEPLOY §1b) and do not commit the real password. The Hostinger private key and the No-IP account file are not in this repository. On the operator PC they are `DXSpider\Archive\Hostinger` and `DXSpider\Archive\noip-duc.env.txt` (`NOIP_USERNAME` and `NOIP_PASSWORD` are set). Neither file is inside `backups/dxspider-preupgrade-20261202.tar.gz`. Treat that Archive directory and `backups/` as private.
+Secrets are not in this file. Live `WEB_PASS` belongs in host `prod.env` (gitignored), not in `entrypoint.sh`. The Hostinger private key and the No-IP account file are not in this repository. On the operator PC they are `DXSpider\Archive\Hostinger` and `DXSpider\Archive\noip-duc.env.txt` (`NOIP_USERNAME` and `NOIP_PASSWORD` are set). Neither file is inside `backups/dxspider-preupgrade-20261202.tar.gz`. Treat that Archive directory and `backups/` as private.
 
 ## 1. Host
 

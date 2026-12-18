@@ -2,6 +2,8 @@
 *.db
 *.gz
 .env
+prod.env
+**/prod.env
 *.pem
 *credentials*
 *id_rsa*

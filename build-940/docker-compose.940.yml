@@ -5,6 +5,13 @@ services:
       dockerfile: Dockerfile.940-deploy
     container_name: dxspider
     restart: unless-stopped
+    env_file:
+      - prod.env
+    logging:
+      driver: json-file
+      options:
+        max-size: "200k"
+        max-file: "10"
     ports:
       # --- USER TELNET PORTS (Forwarded to Internal 7300 - 'dx' handler) ---
       - "23:7300"     # Standard Telnet
