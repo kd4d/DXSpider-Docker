@@ -1,6 +1,6 @@
 # Deploy DXSpider build 940 to w3lpl.net (Hostinger VPS)
 
-Before building or uploading, replace the placeholder password in `entrypoint.sh`. See **§1b**. Do not commit the real password. This upgrade has not been applied to the live VPS.
+Before building or uploading, set `WEB_PASS` in host `prod.env` (copy from `prod.sample.env`). See **§1b**. Do not commit `prod.env` or the real password.
 
 Prepared 2026-12-05 after sandbox validation (Debian 13 / Perl 5.40 / commit `83bb1495`) and a live read-only check of `srv1849451` (`147.79.74.113`).
 
@@ -135,7 +135,8 @@ Local staging files (this PC):
 |---|---|
 | `docker/Dockerfile.940-deploy` | New production Dockerfile (`openssh-client`/`openssh-server` for the Admin Linux terminal; seeds `bad*` into `initial_data` only). `EXPOSE` may list 7381; compose does not publish it |
 | `docker/docker-compose.940.yml` | Production ports plus **`127.0.0.1:17381:17381`**. Does not publish 7381. Bind mounts preserve `connect`/`local`/`local_data` and add `filter`/`msg`. `unless-stopped` |
-| `docker/entrypoint.sh` | Production ttyd + loopback **DXWeb Admin** + relay on 17381 + loopback **sshd**. Published with `WEB_PASS='????????'`. Replace that placeholder before upload (§1b). Deploy this file, not the sandbox copy |
+| `docker/entrypoint.sh` | Production ttyd + loopback **DXWeb Admin** + relay on 17381 + loopback **sshd**. Reads `$WEB_PASS` from compose `env_file` (`prod.env`, §1b). Deploy this file, not the sandbox copy |
+| `build-940/prod.sample.env` | Template for host `prod.env` (`WEB_PASS`). Copy → `prod.env`; never commit `prod.env` |
 | `docker/Caddyfile` | Host Caddy site for `w3lpl.net`. Replace `replace-me@example.com` before use (§3b). Installed on the VPS as `/etc/caddy/Caddyfile`, not inside the container |
 | `spider/local_cmd/crontab` | Production **connect** jobs (unchanged) plus the §1a example (bad lists, CTY.DAT, USDB). Change the times |
 | `spider/local_cmd/crontab.prod-687-as-captured` | Untouched pre-merge backup of connect-only crontab |
@@ -146,37 +147,36 @@ Local staging files (this PC):
 
 Sandbox reference (re-checked §0a, HTTPS re-checked 2026-12-06): `C:\Users\mbdev\Hamradio\Sandbox\` — proves Debian 13 / build 940 / scm / official bad lists / DXWeb Admin behind Caddy at `https://dxadmin.localhost/`. Isolation-only compose. Still deploy from the production `entrypoint.sh` and `Caddyfile`, not the sandbox copies.
 
-### 1b. Replace the placeholder password
+### 1b. Host `prod.env` (WEB_PASS)
 
-`entrypoint.sh` is published with a placeholder, not a live password:
+`WEB_PASS` is **not** embedded in `entrypoint.sh`. Compose loads it from a host file next to the compose file:
 
-```bash
-WEB_PASS='????????'
-```
+1. Copy `build-940/prod.sample.env` → `prod.env` (on the VPS: `/home/sysop/dxspider-prod/prod.env`).
+2. Set `WEB_PASS=` to the web-console password (replace `????????`).
+3. Do **not** commit `prod.env`. Repository `.gitignore` excludes `prod.env` and `.env`.
 
-Before any image build or upload, replace `????????` with the web-console password. That one assignment is the only password in the file. The script then uses it in both places:
+`docker-compose.940.yml` has `env_file: prod.env`. At container start, `entrypoint.sh` reads `$WEB_PASS` and uses it for:
 
-- ttyd on port 8080 (`sysop:${WEB_PASS}`)
+- ttyd on port 8080 — **HTTP Basic Auth** as `sysop` / `WEB_PASS` (`ttyd -c sysop:${WEB_PASS}`). Browser Basic dialog, not an HTML form. Cached Basic credentials can make the site look “open.”
 - the container Unix password for `sysop` (`chpasswd`), which the DXWeb Admin Linux terminal uses over loopback ssh
 
-Files that ship with this placeholder:
+If `WEB_PASS` is unset or still `????????`, the entrypoint prints a warning and continues; fix `prod.env` before relying on ttyd/Admin Linux terminal.
 
-| File | When to edit it |
+| File | Role |
 |---|---|
-| `DXSpider\docker\entrypoint.sh` | Required. This is the file §4 uploads and `Dockerfile.940-deploy` copies into the image. |
-| `build-940/entrypoint.sh` in DXSpider-Docker | Same text as the working copy. Edit it too if you build from the repository, and do not commit the real password. |
-| `Hamradio\Sandbox\docker\entrypoint.sh` | Same placeholder. Set it to the same password before rebuilding the sandbox. |
-| `sandbox-940-bookworm/entrypoint.sh` and `sandbox-940-trixie/entrypoint.sh` | Same placeholder, for a rebuild from the repository. Do not commit the real password. |
+| `build-940/prod.sample.env` | Committed template. Copy to `prod.env`. |
+| `prod.env` (host / VPS) | Live secrets. Required by compose. Never commit. |
+| `build-940/entrypoint.sh` | Reads `$WEB_PASS` from the environment. Keep the placeholder-free script in git. |
 
-The build 687 Dockerfiles (`production-vps/Dockerfile` and `Dockerfile.live-build687`, and `DXSpider\docker\Dockerfile` / `Dockerfile.live-build687`) bake `sysop:????????` into an image recipe. Those files are not used for the 940 build. Leave them as placeholders unless you are rebuilding build 687.
+The same string must also become the DXSpider password for callsign **`W3LPL-9`** after 940 is up (§7c). That cluster password is not stored in `prod.env` or `entrypoint.sh`.
 
-After 940 is up, set the DXSpider password for `W3LPL-9` to this same value (§7c). That cluster password is not stored in `entrypoint.sh`.
+Compose also sets json-file log rotation (`max-size: 200k`, `max-file: 10`) so container logs cannot grow without bound.
 
 ---
 
 ## 2. Pre-flight on your Windows PC
 
-1. **§1b.** Confirm `entrypoint.sh` no longer contains `WEB_PASS='????????'`.
+1. **§1b.** Confirm host `prod.env` exists (from `prod.sample.env`) and `WEB_PASS` is not `????????`.
 2. Confirm you can SSH:  
    `ssh -i Archive\Hostinger sysop@147.79.74.113`
 3. Have enough free disk on the VPS for a full `local_data` backup (spots/logs can be large; exclude `debug` if short on space).
@@ -272,8 +272,8 @@ Do this list before `docker compose down`. The path / Linux firewall check for T
 
 ### Passwords
 
-1. On this PC, edit `DXSpider\docker\entrypoint.sh` and replace `WEB_PASS='????????'` with the web-console password (§1b). That one value is ttyd on port 8080 and the container Unix password for `sysop`. Do not commit it. Do not upload the file while it still contains `????????`.
-2. After 940 is up, and not before, set the DXSpider password for `W3LPL-9` to that same value (§6a, then §7c). Admin login needs that cluster password. The entrypoint does not set it.
+1. On the VPS (or upload path), create `prod.env` from `prod.sample.env` and set `WEB_PASS` (§1b). That value is ttyd on port 8080 and the container Unix password for `sysop`. Do not commit `prod.env`.
+2. After 940 is up, and not before, set the DXSpider password for `W3LPL-9` to that same value (§6a, then §7c). Admin login needs that cluster password. Neither `prod.env` nor the entrypoint sets the cluster password.
 
 ### Fresh backup
 
@@ -286,6 +286,7 @@ Run **§3** and **§3a** again with a new timestamp before stopping the node. Th
 | `/home/sysop/dxspider-prod/Dockerfile` | Replace with `Dockerfile.940-deploy` after saving `Dockerfile.687.bak` (§4). |
 | `/home/sysop/dxspider-prod/docker-compose.yml` | Replace with `docker-compose.940.yml`. Keeps 23, 7300, 7373, 3607, 8001, and 8080. Adds `127.0.0.1:17381:17381` for the Admin relay. Does not publish 7381. Adds bind mounts for `filter/`, `msg/`, and `scripts/`. |
 | `/home/sysop/dxspider-prod/entrypoint.sh` | **New file on the host.** Build 687 has this script only inside the image. The 940 Dockerfile `COPY`s this host file. It starts loopback `sshd`, ttyd, the cluster, DXWeb Admin on `127.0.0.1:7381`, and the relay on `17381`. |
+| `/home/sysop/dxspider-prod/prod.env` | **New host file** from `prod.sample.env`. Sets `WEB_PASS` for compose `env_file`. Not in git. |
 | `/home/sysop/dxspider-prod/local_cmd/crontab` | Replace with the merged crontab (save `crontab.687.bak`). Connect jobs stay. The new lines are the §1a example (bad lists, CTY.DAT, USDB). Change those times, and change the intervals if you want a different cadence. This file is on the host and is bind-mounted. |
 | `/home/sysop/dxspider-prod/filter/` and `msg/` | **New host directories.** On 687 these lived only in the container layer. Copy them out of the running container into the §3 backup, then onto these host paths, before the container is removed (§4). |
 | `/home/sysop/dxspider-prod/scripts/` | **New host directory.** Same export as `filter/` and `msg/`. This is the live `/spider/scripts` tree (stock templates and per-user scripts such as `n3gb`). The 940 container bind-mounts this directory. Do not replace the whole tree from the git image. After seeding from the backup, add packaged `build-940/scripts/startup` (§4). |
@@ -392,7 +393,7 @@ scp -i $key .\docker\Caddyfile ${dst}/Caddyfile
 
 **Entrypoint today (687):** there is **no** `entrypoint.sh` on the VPS host project dir — it is baked into the image as `/entrypoint.sh` (`USER sysop`). The 940 deploy **adds** a host `entrypoint.sh` so `Dockerfile.940-deploy` can `COPY` it (ttyd + DXWeb Admin + loopback sshd; image runs as root then drops to sysop).
 
-**Critical:** upload `DXSpider\docker\entrypoint.sh` (production) only after §1b. `WEB_PASS` must be the real web-console password, not `????????`. That file starts DXWeb Admin on `127.0.0.1:7381` and the relay on `17381`, and `Dockerfile.940-deploy` `COPY`s it. Do not upload a sandbox entrypoint in its place. Do not commit the filled-in password. After upload, install the Caddyfile (only after its email placeholder is replaced):
+**Critical:** upload production `entrypoint.sh` (no live password inside). Create host `prod.env` from `prod.sample.env` with real `WEB_PASS` before `compose up` (§1b). Do not commit `prod.env`. Do not upload a sandbox entrypoint. After upload, install the Caddyfile (only after its email placeholder is replaced):
 
 ```bash
 sudo cp /home/sysop/dxspider-prod/Caddyfile /etc/caddy/Caddyfile
@@ -498,7 +499,7 @@ If W3LPL appears in badspotter, remove that entry and restart before relying on 
 ```bash
 cd /home/sysop/dxspider-prod
 # Ensure active filenames point at the 940 recipe
-test -f Dockerfile && test -f docker-compose.yml && test -x entrypoint.sh
+test -f Dockerfile && test -f docker-compose.yml && test -x entrypoint.sh && test -f prod.env
 
 docker compose build --pull --no-cache
 docker compose up -d
@@ -551,7 +552,7 @@ docker exec dxspider curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:
 
 If the relay is missing, the entrypoint starts it once 7381 answers. A container restart does that. Do not publish 7381 to make the host curl work.
 
-Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net/` with that password. Confirm the console connects, not only that the page returns 200. The Unix `sysop` password for the Admin Linux terminal is the `WEB_PASS` you put in `entrypoint.sh` before the build.
+Then set the `W3LPL-9` DXSpider password (§7c) and log in at `https://w3lpl.net/` with that password. Confirm the console connects, not only that the page returns 200. The Unix `sysop` password for the Admin Linux terminal is the `WEB_PASS` from host `prod.env`.
 
 ---
 
@@ -610,14 +611,14 @@ Sysop console path: login **`W3LPL-9`** (not bare `W3LPL` — own-call hang).
 
 ### 7c. After 940 is up — W3LPL-9 DXSpider password for DXWeb Admin
 
-1. Only after the 940 container is up and §6a shows `admin.pl` answering. The entrypoint sets ttyd and the Unix password from `WEB_PASS`. It does not write the DXSpider password for `W3LPL-9`.
+1. Only after the 940 container is up and §6a shows `admin.pl` answering. The entrypoint sets ttyd and the Unix password from `WEB_PASS` (host `prod.env`). It does not write the DXSpider password for `W3LPL-9`.
 2. Open http://w3lpl.net:8080. Browser login is the `WEB_PASS` web-console password. That session is `console.pl` inside the container, so cluster commands are local.
 3. Log in as `W3LPL-9` (with the SSID). Bare `W3LPL` hangs.
 4. `set/password W3LPL-9 <the WEB_PASS string>`
 5. Open https://w3lpl.net/ and log in as `W3LPL-9` with that same string. Admin needs privilege 9 or higher and a cluster password. `W3LPL-9` is already privilege 9.
 6. Telnet on 23, 7300, or 7373 refuses `set/password`. Use port 8080.
 
-Do not write the real password into this runbook. The string in step 4 is the value you assigned to `WEB_PASS` in `entrypoint.sh` (§1b).
+Do not write the real password into this runbook. The string in step 4 is the value of `WEB_PASS` in host `prod.env` (§1b).
 
 Partner links should reconnect from the **preserved** `connect/` scripts via the retained crontab lines. Confirm `ls /home/sysop/dxspider-prod/connect` still lists those six files.
 
@@ -804,7 +805,7 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 | Host ports | `127.0.0.1` gates for 23, 7300, 7373, 3607, 8001, 8080. Caddy on `127.0.0.1:443` for `https://dxadmin.localhost/` with a local CA. 7381 is not published | 23, 7300, 7373, 3607, 8001, 8080 on all interfaces. `127.0.0.1:17381` only. Host Caddy on 80 and 443 for `https://w3lpl.net/` |
 | Data | Docker named volumes | Bind mounts under `~/dxspider-prod` |
 | Restart | `restart: "no"` | `unless-stopped` + `docker.service` enabled |
-| Entrypoint / ttyd / Admin | Admin on `127.0.0.1:7381` plus the relay. `WEB_PASS` is `????????` until you edit it. Caddy here uses a local certificate | Deploy production `entrypoint.sh` after §1b and host Caddy with Let’s Encrypt (§3b) |
+| Entrypoint / ttyd / Admin | Admin on `127.0.0.1:7381` plus the relay. `WEB_PASS` comes from `prod.env`. Caddy here uses a local certificate | Deploy production `entrypoint.sh` + host `prod.env` (§1b) and host Caddy with Let’s Encrypt (§3b) |
 | example.com | Local stub | Real DNS / outbound HTTP |
 | Bad-list cron download | Present in crontab but **fails offline** (by design) | Must succeed on VPS |
 | `connect/` + node config | Sandbox-only volumes | **Preserve** VPS `connect/`, `local/`, `local_data/`; only **`bad*`** is new |
@@ -813,11 +814,11 @@ The local sandbox **does** prove the image recipe (Debian 13, scm pin, official 
 
 ## 11. Checklist summary
 
-- [ ] **§1b / §3b:** `WEB_PASS='????????'` in the production `entrypoint.sh` is replaced with the real web-console password before upload. The real password is not committed.
+- [ ] **§1b / §3b:** Host `prod.env` exists (from `prod.sample.env`) with real `WEB_PASS`. `prod.env` is not committed.  
 - [ ] **§2:** `docker load` local `backups/dxspider-image-build-687.tar` succeeds (integrity only)  
 - [ ] **§3b:** New cutover-day VPS backup passes §3a. The 2026-12-05 backup is kept and is not used as the only rollback copy.
-- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, merged crontab, host `filter/` + `msg/` + `scripts/` (including packaged `scripts/startup`), and host Caddy are in place. Path / Linux firewall check for 80/443 done (listeners, nft/iptables, on-box refuse vs external timeout, compare other open ports). hPanel firewall touched only if that panel firewall is enabled. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
-- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `Caddyfile`, merged `crontab`, and packaged `scripts/startup` — **not** `connect/` / `local/` / `local_data/` or a blind full `scripts/` tree  
+- [ ] **§3b host changes:** Dockerfile, compose, new host `entrypoint.sh`, host `prod.env`, merged crontab, host `filter/` + `msg/` + `scripts/` (including packaged `scripts/startup`), and host Caddy are in place. Path / Linux firewall check for 80/443 done (listeners, nft/iptables, on-box refuse vs external timeout, compare other open ports). hPanel firewall touched only if that panel firewall is enabled. `/etc/nftables.conf`, `connect/`, `local/`, and `local_data/` were not edited for this upgrade.  
+- [ ] Upload **only** `Dockerfile.940-deploy`, `docker-compose.940.yml`, production `entrypoint.sh`, `prod.sample.env` (then create host `prod.env`), `Caddyfile`, merged `crontab`, and packaged `scripts/startup` — **not** `connect/` / `local/` / `local_data/` or a blind full `scripts/` tree  
 
 - [ ] Confirm VPS `connect/` and `local/` unchanged after upload. The upgrade did not read `production-vps/connect/` from git  
 - [ ] Populate host `filter/`, `msg/`, and `scripts/` from the cutover-day VPS backup (preserve existing). If `scripts/startup` exists, remove the four `set/var` lines named in §4 and leave the rest. Then install packaged `build-940/scripts/startup` (or append its four `set/var` lines). Confirm host `scripts/startup` is present before `up -d` so `/spider/scripts/startup` auto-runs at every cluster start.

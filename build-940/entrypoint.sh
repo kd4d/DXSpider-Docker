@@ -1,7 +1,12 @@
 #!/bin/bash
 # Production entrypoint. ttyd + DXWeb Admin share WEB_PASS.
 # DXWeb Admin "Linux terminal" runs: ssh -l sysop localhost  (needs openssh + loopback sshd).
-WEB_PASS='????????'
+# WEB_PASS comes from the host compose env_file (prod.env). Do not embed the live
+# password in this script. See prod.sample.env.
+WEB_PASS="${WEB_PASS:-????????}"
+if [ -z "$WEB_PASS" ] || [ "$WEB_PASS" = "????????" ]; then
+  echo "WARNING: WEB_PASS is unset or still the placeholder. Set WEB_PASS in prod.env (copy from prod.sample.env)." >&2
+fi
 
 bootstrap_local_sshd() {
   [ -x /usr/sbin/sshd ] || return 0

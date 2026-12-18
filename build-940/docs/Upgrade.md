@@ -2,7 +2,7 @@
 
 The live VPS does not publish port 7381. The build 940 container keeps every production port and adds only `127.0.0.1:17381` for the Admin relay. Public Admin is host Caddy on 443. That cutover has not been run.
 
-Before that build, replace `WEB_PASS='????????'` in `entrypoint.sh` and `replace-me@example.com` in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit the real password. §3b lists every host change, including Caddy and the path / Linux firewall check for 80/443 (hPanel only if enabled). §6a checks `admin.pl` and `https://w3lpl.net/`. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
+Before that build, set `WEB_PASS` in host `prod.env` (from `prod.sample.env`) and replace `replace-me@example.com` in `Caddyfile`. See `DEPLOY_BUILD940_VPS.md` §1b and §3b. Do not commit `prod.env` or the real password. §3b lists every host change, including Caddy and the path / Linux firewall check for 80/443 (hPanel only if enabled). §6a checks `admin.pl` and `https://w3lpl.net/`. After 940 is up, set the `W3LPL-9` DXSpider password (§7c).
 
 Checked against the running systems, not the draft notes in this repository.
 
